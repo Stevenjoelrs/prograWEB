@@ -8,6 +8,15 @@ dist
 dist-ssr
 coverage
 *.local
+*.tsbuildinfo
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Local-only Claude Code project notes (not shared via git)
+CLAUDE.md
 
 # Editor directories and files
 .vscode/*
