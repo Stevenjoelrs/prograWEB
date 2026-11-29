@@ -1,0 +1,35 @@
+# /etc/systemd/system/editor-texto.service
+#
+# Instalación:
+#   sudo cp deploy/editor-texto.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now editor-texto
+#   sudo systemctl status editor-texto
+
+[Unit]
+Description=Editor de Texto (Node.js + SQLite)
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/editor-texto
+Environment=NODE_ENV=production
+EnvironmentFile=-/var/www/editor-texto/.env
+
+# Si instalaste Node con nvm, reemplaza /usr/bin/node por la ruta que
+# devuelve `command -v node`.
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+UMask=0027
+
+# Endurecimiento básico del servicio.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
