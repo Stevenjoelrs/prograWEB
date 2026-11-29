@@ -1,0 +1,157 @@
+.app-header {
+    padding: 16px;
+}
+
+.workspace {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+#slides-panel {
+    width: 180px;
+    flex-shrink: 0;
+    background: #333333;
+    border-radius: 6px;
+    padding: 12px;
+    box-sizing: border-box;
+    max-height: 85vh;
+    overflow-y: auto;
+}
+
+#slides-panel h3 {
+    color: #ff9800;
+    margin: 0 0 8px 0;
+}
+
+#new-slide {
+    width: 100%;
+}
+
+#slides-list {
+    list-style: none;
+    margin: 8px 0 0 0;
+    padding: 0;
+}
+
+#slides-list li {
+    margin-bottom: 10px;
+    cursor: pointer;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    padding: 2px;
+}
+
+#slides-list li.active {
+    border-color: #ff9800;
+}
+
+.slide-thumb {
+    width: 100%;
+    height: 90px;
+    overflow: hidden;
+    background: #ffffff;
+    color: #000000;
+    font-size: 10px;
+    line-height: 1.2;
+    padding: 6px;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.slide-number {
+    color: #bbbbbb;
+    font-size: 12px;
+    display: block;
+    margin-top: 2px;
+}
+
+.editor-pane {
+    flex: 1;
+    min-width: 0;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+#slide-counter {
+    color: #bbbbbb;
+    font-size: 14px;
+}
+
+.save-status {
+    font-size: 13px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #2b2b2b;
+    color: #bbbbbb;
+    white-space: nowrap;
+}
+
+.save-status[data-state="saved"] {
+    color: #9ccc65;
+}
+
+.save-status[data-state="saving"] {
+    color: #ffb74d;
+}
+
+.save-status[data-state="offline"] {
+    color: #ff8a65;
+}
+
+.toolbar-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+}
+
+#editor {
+    min-height: 300px;
+    outline: none;
+    background: #ffffff;
+    color: #000000;
+    margin-top: 8px;
+    padding: 16px;
+    border: 1px solid #cccccc;
+    border-radius: 6px;
+}
+
+#editor:empty::before {
+    content: attr(placeholder);
+    color: #999999;
+    pointer-events: none;
+}
+
+@media (max-width: 760px) {
+    .workspace {
+        flex-direction: column;
+    }
+
+    #slides-panel {
+        width: 100%;
+        max-height: none;
+    }
+
+    #slides-list {
+        display: flex;
+        gap: 10px;
+        overflow-x: auto;
+        padding-bottom: 4px;
+    }
+
+    #slides-list li {
+        flex: 0 0 130px;
+        margin-bottom: 0;
+    }
+
+    .toolbar-actions {
+        margin-left: 0;
+    }
+}
