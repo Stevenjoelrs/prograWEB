@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Editor de Texto</title>
+    <link rel="stylesheet" href="w3.css">
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body class="w3-black">
+
+    <header class="w3-container w3-orange w3-center app-header">
+        <h2>Mi Editor de Texto</h2>
+    </header>
+
+    <div class="workspace">
+        <aside id="slides-panel">
+            <h3>Diapositivas</h3>
+            <button id="new-slide" class="w3-button w3-orange w3-round">Nueva diapositiva</button>
+            <ol id="slides-list"></ol>
+        </aside>
+
+        <section class="editor-pane">
+            <div class="toolbar">
+                <span id="slide-counter">Diapositiva 1 de 1</span>
+                <span id="save-status" class="save-status" data-state="saving" role="status" aria-live="polite">
+                    Cargando…
+                </span>
+                <div class="toolbar-actions">
+                    <button id="export-btn" type="button" class="w3-button w3-dark-grey w3-round w3-small">
+                        Exportar
+                    </button>
+                    <button id="import-btn" type="button" class="w3-button w3-dark-grey w3-round w3-small">
+                        Importar
+                    </button>
+                    <input id="import-input" type="file" accept="application/json,.json" hidden>
+                </div>
+            </div>
+
+            <div id="editor" contenteditable="true" placeholder="Escribe aquí..."></div>
+
+            <div class="w3-padding w3-center">
+                <button id="clear-btn" class="w3-button w3-orange w3-round">Borrar diapositiva</button>
+            </div>
+        </section>
+    </div>
+
+    <script src="scripts.js"></script>
+</body>
+
+</html>
