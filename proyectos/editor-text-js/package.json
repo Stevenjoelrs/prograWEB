@@ -1,0 +1,22 @@
+{
+  "name": "editor-texto",
+  "version": "1.0.0",
+  "description": "Editor de diapositivas con backend Node.js, SQLite y despliegue con Nginx",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "compression": "^1.8.2",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "helmet": "^8.3.0"
+  }
+}
