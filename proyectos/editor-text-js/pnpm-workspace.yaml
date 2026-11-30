@@ -1,0 +1,6 @@
+# Configuración de pnpm para el proyecto.
+#
+# pnpm bloquea por defecto los scripts de instalación de dependencias.
+# better-sqlite3 necesita ejecutar su script para preparar el módulo nativo.
+allowBuilds:
+  better-sqlite3: true

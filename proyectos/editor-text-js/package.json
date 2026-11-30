@@ -4,12 +4,14 @@
   "description": "Editor de diapositivas con backend Node.js, SQLite y despliegue con Nginx",
   "private": true,
   "main": "server.js",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "pnpm": ">=12"
   },
   "license": "MIT",
   "dependencies": {
