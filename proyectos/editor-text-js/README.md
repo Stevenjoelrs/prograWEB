@@ -33,20 +33,39 @@ editor-text-js/
 │   └── deploy.sh              # Actualización en el servidor
 ├── server.js                  # Punto de entrada
 ├── .env.example
+├── pnpm-lock.yaml             # Lockfile de dependencias
+├── pnpm-workspace.yaml        # Configuración de pnpm y builds permitidos
 └── package.json
 ```
 
 ## Requisitos
 
 - Node.js **22 o superior** (recomendado: Node 22 LTS o 24 LTS).
-- npm 10 o superior.
+- **pnpm 12 o superior**. El proyecto ya no usa npm.
+
+Instala pnpm según tu sistema:
+
+```bash
+# macOS con Homebrew
+brew install pnpm
+
+# Linux con Node 22 (Corepack viene incluido)
+sudo corepack enable
+
+# Alternativa para cualquier sistema
+curl -fsSL https://get.pnpm.io/install.sh | sh -
+
+pnpm -v   # debe ser v12 o superior
+```
+
+Node 25 y posteriores ya no incluyen Corepack; en ese caso usa Homebrew o el instalador oficial.
 
 ## Desarrollo local
 
 ```bash
-npm install
+pnpm install
 cp .env.example .env
-npm run dev
+pnpm dev
 ```
 
 Abre <http://127.0.0.1:3000>. Express sirve el frontend y la API, por lo que **no necesitas Nginx para desarrollar**.
@@ -54,7 +73,7 @@ Abre <http://127.0.0.1:3000>. Express sirve el frontend y la API, por lo que **n
 Para producción:
 
 ```bash
-npm start
+pnpm start
 ```
 
 ### Variables de entorno
@@ -118,7 +137,18 @@ curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
 
 node -v   # debe ser v22 o superior
-npm -v
+
+# Activar pnpm con Corepack (incluido en Node 22)
+sudo corepack enable
+pnpm -v   # debe ser v12 o superior
+```
+
+Si tu versión de Node no incluye Corepack, instala pnpm con el instalador oficial:
+
+```bash
+curl -fsSL https://get.pnpm.io/install.sh | sh -
+export PNPM_HOME="$HOME/.local/share/pnpm"
+export PATH="$PNPM_HOME:$PATH"
 ```
 
 `build-essential` y `python3` solo son necesarios si `better-sqlite3` no encuentra un binario precompilado para tu sistema.
@@ -148,7 +178,7 @@ Después, en el servidor:
 
 ```bash
 cd /var/www/editor-texto
-npm ci --omit=dev
+pnpm install --prod --frozen-lockfile
 cp .env.example .env
 mkdir -p data
 sudo chown -R www-data:www-data data
@@ -230,7 +260,7 @@ Cuando cambies el código:
 ```bash
 cd /var/www/editor-texto
 # git pull  (o vuelve a usar rsync)
-npm ci --omit=dev
+pnpm install --prod --frozen-lockfile
 sudo systemctl restart editor-texto
 ```
 
@@ -264,6 +294,7 @@ Asegúrate de crear `/var/backups` y de que `www-data` tenga permisos de escritu
 - Para un despliegue público se recomienda proteger el sitio con autenticación básica de Nginx (las líneas comentadas en `deploy/nginx.conf`) o agregar un sistema de usuarios.
 - Mantén `HOST=127.0.0.1` para que Node no sea accesible directamente desde Internet.
 - Usa HTTPS siempre.
+- pnpm bloquea por defecto los scripts de instalación de dependencias. Solo `better-sqlite3` está autorizado explícitamente en `pnpm-workspace.yaml`.
 - El contenido se renderiza como HTML dentro del editor. La CSP configurada bloquea scripts inline, pero si el sitio será público y multiusuario, conviene sanitizar el HTML en el backend (por ejemplo con `sanitize-html`) o agregar autenticación.
 
 ## Solución de problemas
@@ -272,7 +303,8 @@ Asegúrate de crear `/var/backups` y de que `www-data` tenga permisos de escritu
 | -------- | -------- |
 | `502 Bad Gateway` en Nginx | Comprueba `sudo systemctl status editor-texto` y que Node escuche en `127.0.0.1:3000`. |
 | `EACCES` al abrir la base de datos | `sudo chown -R www-data:www-data /var/www/editor-texto/data`. |
-| Error al instalar `better-sqlite3` | Instala `build-essential` y `python3`, luego ejecuta `npm rebuild better-sqlite3`. |
+| Error al instalar `better-sqlite3` | Instala `build-essential` y `python3`, luego ejecuta `pnpm rebuild better-sqlite3`. |
+| pnpm bloquea un script de build | Revisa `allowBuilds` en `pnpm-workspace.yaml` y autoriza solo el paquete necesario. |
 | La página carga pero no guarda | Revisa la pestaña Network del navegador y `sudo journalctl -u editor-texto -f`. |
 | `413 Payload Too Large` | El documento supera `MAX_CONTENT_BYTES` o `client_max_body_size` en Nginx. |
 | Cambios no visibles tras actualizar | Recarga forzada del navegador; Nginx cachea CSS/JS durante 1 hora. |
@@ -281,6 +313,6 @@ Asegúrate de crear `/var/backups` y de que `www-data` tenga permisos de escritu
 
 | Comando       | Descripción                                      |
 | ------------- | ------------------------------------------------ |
-| `npm start`   | Inicia el servidor en modo producción.            |
-| `npm run dev` | Inicia el servidor con recarga automática.        |
+| `pnpm start`  | Inicia el servidor en modo producción.            |
+| `pnpm dev`    | Inicia el servidor con recarga automática.        |
 | `./deploy/deploy.sh` | Instala dependencias y reinicia el servicio. |
