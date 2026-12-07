@@ -7,6 +7,7 @@ Incluye todo lo necesario para desplegarlo en un servidor Linux con **Nginx** y 
 ## Características
 
 - CRUD de diapositivas en el navegador (crear, editar y borrar).
+- Un documento por persona: cada navegador genera su propio identificador (sin cuentas ni contraseñas) y solo ve/edita su propio documento.
 - Guardado automático con `localStorage` y sincronización con el backend.
 - Si el servidor no está disponible, el documento se conserva en el navegador y se reintenta al volver la conexión o al seguir editando.
 - Exportación e importación del documento en JSON.
@@ -87,30 +88,54 @@ pnpm start
 
 ## API
 
+Todas las rutas de `/api/document` requieren el encabezado `X-Owner-Id` con un
+UUID (el mismo que el frontend genera y guarda en `localStorage`). Sin ese
+encabezado, o con un valor que no sea un UUID válido, la API responde `400`.
+
 | Método | Ruta             | Descripción                                  |
 | ------ | ---------------- | -------------------------------------------- |
 | GET    | `/api/health`    | Estado del servicio.                         |
-| GET    | `/api/document`  | Devuelve `{ content, updatedAt, initialized }`. |
-| PUT    | `/api/document`  | Guarda `{ content: "<p>...</p>" }`.          |
+| GET    | `/api/document`  | Devuelve `{ content, updatedAt, initialized }` del documento de ese `X-Owner-Id`. |
+| PUT    | `/api/document`  | Guarda `{ content: "<p>...</p>" }` para ese `X-Owner-Id`. |
 
 Ejemplo:
 
 ```bash
 curl http://127.0.0.1:3000/api/health
 
+OWNER_ID="$(cat /proc/sys/kernel/random/uuid)"
+
 curl -X PUT http://127.0.0.1:3000/api/document \
   -H 'Content-Type: application/json' \
+  -H "X-Owner-Id: $OWNER_ID" \
   -d '{"content":"<p>Primera diapositiva</p><hr><p>Segunda diapositiva</p>"}'
+
+curl http://127.0.0.1:3000/api/document -H "X-Owner-Id: $OWNER_ID"
 ```
 
 El contenido se guarda como HTML con las diapositivas separadas por `<hr>`.
 
+## Identidad por persona (sin login)
+
+No hay cuentas ni contraseñas. La primera vez que se abre la página, el
+navegador genera un identificador (`crypto.randomUUID()`), lo guarda en
+`localStorage` (clave `editor-texto:ownerId`) y lo envía en cada request como
+`X-Owner-Id`. En SQLite, cada identificador tiene su propia fila en
+`documents`, así que cada persona solo ve y guarda su propio documento.
+
+Esto **no es autenticación real**: quien tenga ese identificador (por
+ejemplo, si lo copia desde otro navegador) puede leer y escribir ese
+documento. Borrar los datos del sitio en el navegador, o abrir la página en
+modo incógnito o en otro dispositivo, genera un identificador nuevo y por lo
+tanto un documento vacío distinto — no hay forma de recuperar el anterior
+sin el identificador original.
+
 ## Persistencia
 
 1. Al escribir, el frontend guarda de inmediato en `localStorage` (clave `editor-texto:document`).
-2. Unos 700 ms después envía el documento al backend con `PUT /api/document`.
-3. El backend lo guarda en SQLite (`data/editor.db`).
-4. Al abrir la página se consulta el servidor. Si hay cambios locales pendientes de sincronizar, estos tienen prioridad.
+2. Unos 700 ms después envía el documento al backend con `PUT /api/document`, identificado por `X-Owner-Id`.
+3. El backend lo guarda en SQLite (`data/editor.db`), en la fila de ese `owner_id`.
+4. Al abrir la página se consulta el servidor (con el mismo `X-Owner-Id`). Si hay cambios locales pendientes de sincronizar, estos tienen prioridad.
 5. Si nunca se usó el backend, se intenta migrar el contenido que existía en IndexedDB.
 
 ### Exportar e importar
@@ -290,8 +315,8 @@ Asegúrate de crear `/var/backups` y de que `www-data` tenga permisos de escritu
 
 ## Seguridad
 
-- El editor administra **un único documento compartido** y no incluye autenticación. Cualquier persona con acceso a la URL puede leer y modificar el contenido.
-- Para un despliegue público se recomienda proteger el sitio con autenticación básica de Nginx (las líneas comentadas en `deploy/nginx.conf`) o agregar un sistema de usuarios.
+- El editor separa un documento por persona mediante `X-Owner-Id` (ver "Identidad por persona"), pero **no es autenticación real**: no hay contraseña, y cualquiera que conozca o copie ese identificador puede leer y modificar ese documento.
+- Para un despliegue público donde eso importe, se recomienda agregar un sistema de usuarios real con contraseña, o al menos proteger el sitio con autenticación básica de Nginx (las líneas comentadas en `deploy/nginx.conf`).
 - Mantén `HOST=127.0.0.1` para que Node no sea accesible directamente desde Internet.
 - Usa HTTPS siempre.
 - pnpm bloquea por defecto los scripts de instalación de dependencias. Solo `better-sqlite3` está autorizado explícitamente en `pnpm-workspace.yaml`.

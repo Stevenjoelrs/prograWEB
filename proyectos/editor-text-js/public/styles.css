@@ -22,7 +22,7 @@
 }
 
 #slides-panel h3 {
-    color: #ff9800;
+    color: #ff0000;
     margin: 0 0 8px 0;
 }
 
@@ -45,7 +45,7 @@
 }
 
 #slides-list li.active {
-    border-color: #ff9800;
+    border-color: #ff0000;
 }
 
 .slide-thumb {
