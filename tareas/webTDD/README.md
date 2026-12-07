@@ -56,6 +56,7 @@ interfaces, no de implementaciones concretas:
 │   ├── app.js              rutas, validación, estáticos y errores
 │   ├── db.js               esquema y conexión SQLite
 │   ├── index.js            arranque y apagado ordenado
+│   ├── openapi.js          contrato OpenAPI para Swagger UI
 │   ├── projects.js         adaptador SQLite del agregado Project
 │   └── validation.js       validación y normalización de entrada
 ├── src/
@@ -112,6 +113,19 @@ La API valida el agregado completo antes de escribir: nombre obligatorio, fechas
 ISO, primera diapositiva de tipo `title`, layouts conocidos, URLs de imagen
 `http`/`https`, máximo 200 diapositivas y cuerpo JSON de 2 MB por defecto. Los
 campos desconocidos no se guardan.
+
+### Documentación interactiva
+
+Con el backend levantado, Swagger UI está disponible en:
+
+- Desarrollo: `http://127.0.0.1:3000/api/docs`
+- Producción (a través de Nginx): `http://localhost/api/docs`
+
+El contrato OpenAPI 3.0 se publica en `/api/openapi.json`. Desde Swagger UI se
+puede probar el CRUD completo con **Try it out**: listar, consultar, guardar
+(upsert con `PUT`) y eliminar proyectos. El ejemplo de `PUT` usa el id
+`demo-project`; si se cambia el id del cuerpo, hay que cambiar también el de la
+URL.
 
 ## Exportación
 
@@ -273,7 +287,9 @@ HTTP/HTTPS; las imágenes remotas requieren conexión para cargarse.
 El backend Express guarda el agregado completo en SQLite mediante upsert. La
 validación normaliza el proyecto y rechaza datos inválidos antes de escribir.
 Las pruebas de la API usan SQLite en memoria y comprueban CRUD, orden,
-validación, errores de JSON y persistencia entre reinicios.
+validación, errores de JSON y persistencia entre reinicios. El contrato OpenAPI
+se publica en `/api/openapi.json` y Swagger UI permite probar el CRUD desde
+`/api/docs`.
 
 El frontend usa `SyncedProjectRepository`: servidor como fuente principal,
 IndexedDB como caché y cola de reintentos. La migración inicial sube los

@@ -1,8 +1,10 @@
 import compression from 'compression'
 import express from 'express'
 import helmet from 'helmet'
+import swaggerUi from 'swagger-ui-express'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { openapi } from './openapi.js'
 import { createProjectStore } from './projects.js'
 import { validateProject, ValidationError } from './validation.js'
 
@@ -19,6 +21,27 @@ export function createApp({ database, staticDir } = {}) {
   const store = createProjectStore(database)
 
   app.disable('x-powered-by')
+  app.use(compression())
+
+  // Swagger UI usa scripts inline: se monta antes de la CSP global para no
+  // bloquear su arranque. El resto de la API conserva la política estricta.
+  app.use(
+    '/api/docs',
+    (_request, response, next) => {
+      response.set('Cache-Control', 'no-store')
+      next()
+    },
+    helmet({ contentSecurityPolicy: false }),
+    swaggerUi.serve,
+    swaggerUi.setup(openapi, {
+      customSiteTitle: 'webTDD API',
+      swaggerOptions: {
+        displayRequestDuration: true,
+        persistAuthorization: true,
+      },
+    }),
+  )
+
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
@@ -30,11 +53,14 @@ export function createApp({ database, staticDir } = {}) {
       },
     },
   }))
-  app.use(compression())
   app.use(express.json({ limit: process.env.MAX_BODY ?? '2mb' }))
   app.use('/api', (_request, response, next) => {
     response.set('Cache-Control', 'no-store')
     next()
+  })
+
+  app.get('/api/openapi.json', (_request, response) => {
+    response.json(openapi)
   })
 
   app.get('/api/health', (_request, response) => {

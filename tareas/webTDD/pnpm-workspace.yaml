@@ -1,4 +1,5 @@
 allowBuilds:
   '@parcel/watcher': true
+  '@scarf/scarf': false
   better-sqlite3: true
   unrs-resolver: true

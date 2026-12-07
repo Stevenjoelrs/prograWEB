@@ -241,6 +241,31 @@ test('responde JSON no válido con un error 400', async () => {
   }
 })
 
+test('publica el contrato OpenAPI y Swagger UI', async () => {
+  const database = openDatabase(':memory:')
+  const { server, baseUrl } = await start(database)
+  try {
+    const spec = await request(baseUrl, '/api/openapi.json')
+    assert.equal(spec.response.status, 200)
+    assert.equal(spec.body.openapi, '3.0.3')
+    assert.equal(spec.body.info.title, 'webTDD API')
+    assert.ok(spec.body.paths['/projects'])
+    assert.ok(spec.body.paths['/projects/{id}'].put)
+    assert.ok(spec.body.paths['/projects/{id}'].delete)
+    assert.equal(
+      spec.body.components.schemas.Project.properties.slides.maxItems,
+      200,
+    )
+
+    const docs = await fetch(`${baseUrl}/api/docs/`)
+    assert.equal(docs.status, 200)
+    assert.match(docs.headers.get('content-type'), /text\/html/)
+    assert.match(await docs.text(), /swagger-ui/i)
+  } finally {
+    await stop(server, database)
+  }
+})
+
 test('persiste los proyectos entre reinicios del servidor', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'webtdd-'))
   const filename = join(directory, 'webtdd.db')
