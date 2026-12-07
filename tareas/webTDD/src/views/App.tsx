@@ -1,15 +1,31 @@
 import { useEffect, useState } from 'react'
 import { useProjectController } from '../controllers/useProjectController'
+import { HtmlProjectExporter } from '../infrastructure/HtmlProjectExporter'
+import { HttpProjectRepository } from '../infrastructure/HttpProjectRepository'
 import { IndexedDbProjectRepository } from '../infrastructure/IndexedDbProjectRepository'
+import { SyncedProjectRepository } from '../infrastructure/SyncedProjectRepository'
 import type { Project } from '../models/Project'
+import type { IProjectExporter } from '../models/ports/IExporter'
 import type { IProjectRepository } from '../models/ports/IProjectRepository'
 import Button from './components/Button'
 import EditorView from './containers/EditorView'
 import PresentationView from './containers/PresentationView'
 
-const defaultRepository = new IndexedDbProjectRepository()
+const defaultRepository = new SyncedProjectRepository({
+  remote: new HttpProjectRepository(),
+  local: new IndexedDbProjectRepository(),
+})
+const defaultExporter = new HtmlProjectExporter()
 
-export default function App({ repository = defaultRepository }: { repository?: IProjectRepository }) {
+interface AppProps {
+  repository?: IProjectRepository
+  exporter?: IProjectExporter
+}
+
+export default function App({
+  repository = defaultRepository,
+  exporter = defaultExporter,
+}: AppProps) {
   const controller = useProjectController(repository)
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -89,6 +105,20 @@ export default function App({ repository = defaultRepository }: { repository?: I
     }
   }
 
+  function exportProject(format: 'html' | 'pdf') {
+    const project = controller.activeProject
+    if (!project) return
+    if (dirty && !window.confirm('Hay cambios sin guardar. Se exportará la última versión guardada. ¿Quieres continuar?')) return
+
+    setError(null)
+    try {
+      if (format === 'html') exporter.exportHtml(project)
+      else exporter.exportPdf(project)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo exportar la presentación')
+    }
+  }
+
   function exitPresentation() {
     setIsPresentation(false)
     if (document.fullscreenElement) {
@@ -106,7 +136,9 @@ export default function App({ repository = defaultRepository }: { repository?: I
       <header className="topbar">
         <div className="wordmark"><span className="brand-mark" aria-hidden="true" />DIAPOSITIVAS<span className="brand-dot">.</span></div>
         <div className="topbar-actions">
-          <span className="local-note">Tus ideas, en tu dispositivo.</span>
+          <span className="local-note">Servidor y copia local.</span>
+          <Button label="Exportar HTML" variant="secondary" size="md" disabled={!controller.activeProject || creating || busy} onClick={() => exportProject('html')} />
+          <Button label="Exportar PDF" variant="secondary" size="md" disabled={!controller.activeProject || creating || busy} onClick={() => exportProject('pdf')} />
           <Button label="Presentar" size="md" disabled={!controller.activeProject || creating || busy} onClick={present} />
         </div>
       </header>
@@ -132,7 +164,7 @@ export default function App({ repository = defaultRepository }: { repository?: I
               }} />
           ))}
         </nav>
-        <p className="sidebar-note">Guardadas en este navegador.<br />Sin cuentas. A tu ritmo.</p>
+        <p className="sidebar-note">Guardadas en el servidor.<br />Con copia local sin conexión.</p>
       </aside>
       <main className="workspace" id="workspace">
         {(error ?? controller.error) && <p className="error-message" role="alert">{error ?? controller.error}</p>}
@@ -168,7 +200,7 @@ export default function App({ repository = defaultRepository }: { repository?: I
           <section className="empty-state">
             <p className="eyebrow">Un espacio para tus ideas</p>
             <h1>{controller.projects.length ? 'Continúa donde lo dejaste.' : 'Tu primera presentación.'}</h1>
-            <p className="intro">{controller.projects.length ? 'Elige un proyecto de tu biblioteca o empieza uno nuevo.' : 'Escribe, da forma y presenta. Todo se guarda aquí.'}</p>
+            <p className="intro">{controller.projects.length ? 'Elige un proyecto de tu biblioteca o empieza uno nuevo.' : 'Escribe, da forma y presenta. Todo se guarda en el servidor y en tu dispositivo.'}</p>
             <div className="empty-sheet" aria-hidden="true"><span>01</span><p>Una idea.<br />Una diapositiva.<br />Un comienzo<span className="brand-dot">.</span></p><span>PORTADA</span></div>
           </section>
         )}

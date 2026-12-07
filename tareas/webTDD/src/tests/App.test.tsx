@@ -138,4 +138,64 @@ describe('editor de presentaciones', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Eliminar proyecto' }))
     await waitFor(() => expect(repository.deletedIds).toEqual([project.id]))
   })
+
+  it('exporta la presentación guardada en HTML y PDF', async () => {
+    const repository = new InMemoryProjectRepository()
+    const project = buildProject()
+    repository.seed(project)
+    const exporter = {
+      toHtml: jest.fn(),
+      exportHtml: jest.fn(),
+      exportPdf: jest.fn(),
+    }
+    render(<App repository={repository} exporter={exporter} />)
+    expect(await screen.findByRole('button', { name: 'Exportar HTML' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Exportar PDF' })).toBeDisabled()
+
+    await openProject(project.name)
+    await userEvent.click(screen.getByRole('button', { name: 'Exportar HTML' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Exportar PDF' }))
+
+    expect(exporter.exportHtml).toHaveBeenCalledWith(project)
+    expect(exporter.exportPdf).toHaveBeenCalledWith(project)
+  })
+
+  it('muestra el error cuando la exportación falla', async () => {
+    const repository = new InMemoryProjectRepository()
+    const project = buildProject()
+    repository.seed(project)
+    const exporter = {
+      toHtml: jest.fn(),
+      exportHtml: jest.fn(),
+      exportPdf: jest.fn(() => {
+        throw new Error('Ventana bloqueada')
+      }),
+    }
+    render(<App repository={repository} exporter={exporter} />)
+    await openProject(project.name)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Exportar PDF' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ventana bloqueada')
+  })
+
+  it('pide confirmación antes de exportar cambios sin guardar', async () => {
+    const repository = new InMemoryProjectRepository()
+    const project = buildProject()
+    repository.seed(project)
+    const exporter = {
+      toHtml: jest.fn(),
+      exportHtml: jest.fn(),
+      exportPdf: jest.fn(),
+    }
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    render(<App repository={repository} exporter={exporter} />)
+    await openProject(project.name)
+    await userEvent.type(screen.getByLabelText('Título de la diapositiva'), ' editado')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Exportar HTML' }))
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('cambios sin guardar'))
+    expect(exporter.exportHtml).not.toHaveBeenCalled()
+  })
 })

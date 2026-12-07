@@ -77,7 +77,7 @@ function SlideForm({ slide, project, index, busy, onSave, onDelete, onDirtyChang
   onError: (message: string | null) => void
 }) {
   const [draft, setDraft] = useState(slide)
-  const [status, setStatus] = useState('Guardado en este dispositivo')
+  const [status, setStatus] = useState('Guardado')
 
   function change(updated: Slide) {
     setDraft(updated)
