@@ -155,7 +155,7 @@ describe('IndexedDbProjectRepository', () => {
 
   it('propaga el error si la base tiene una versión incompatible', async () => {
     await new Promise<void>((resolve, reject) => {
-      const request = factory.open(databaseName, 2)
+      const request = factory.open(databaseName, 3)
       request.onsuccess = () => {
         request.result.close()
         resolve()
@@ -193,12 +193,59 @@ describe('IndexedDbProjectRepository', () => {
     await repository.init()
 
     await new Promise<void>((resolve, reject) => {
-      const request = factory.open(databaseName, 2)
+      const request = factory.open(databaseName, 3)
       request.onsuccess = () => {
         request.result.close()
         resolve()
       }
       request.onerror = () => reject(request.error)
     })
+  })
+
+  it('guarda, lista y elimina operaciones pendientes', async () => {
+    const project = buildProject()
+    const operation = { id: project.id, type: 'save' as const, project }
+
+    await repository.putPending(operation)
+    await expect(repository.listPending()).resolves.toEqual([operation])
+
+    await repository.deletePending(project.id)
+    await expect(repository.listPending()).resolves.toEqual([])
+  })
+
+  it('reemplaza la caché con la lista completa del servidor', async () => {
+    const first = buildProject({ id: 'first' })
+    const second = buildProject({ id: 'second' })
+
+    await repository.saveProject(first)
+    await repository.replaceAll([second])
+
+    await expect(repository.listProjects()).resolves.toEqual([second])
+  })
+
+  it('conserva los proyectos al migrar de la versión 1', async () => {
+    const project = buildProject()
+
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open(databaseName, 1)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('projects', { keyPath: 'id' })
+      }
+      request.onsuccess = () => {
+        const database = request.result
+        const transaction = database.transaction('projects', 'readwrite')
+        transaction.objectStore('projects').put(project)
+        transaction.oncomplete = () => {
+          database.close()
+          resolve()
+        }
+        transaction.onerror = () => reject(transaction.error)
+      }
+      request.onerror = () => reject(request.error)
+    })
+
+    await repository.init()
+    await expect(repository.getProject(project.id)).resolves.toEqual(project)
+    await expect(repository.listPending()).resolves.toEqual([])
   })
 })

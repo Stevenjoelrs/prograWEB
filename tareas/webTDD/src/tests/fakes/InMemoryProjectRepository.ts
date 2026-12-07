@@ -15,8 +15,10 @@ export class InMemoryProjectRepository implements IProjectRepository {
   readonly savedProjects: Project[] = []
   readonly deletedIds: string[] = []
   initCalls = 0
+  initError: Error | null = null
   listError: Error | null = null
   saveError: Error | null = null
+  deleteError: Error | null = null
 
   seed(...projects: Project[]): void {
     for (const project of projects) {
@@ -26,6 +28,7 @@ export class InMemoryProjectRepository implements IProjectRepository {
 
   async init(): Promise<void> {
     this.initCalls += 1
+    if (this.initError) throw this.initError
   }
 
   async listProjects(): Promise<Project[]> {
@@ -52,6 +55,8 @@ export class InMemoryProjectRepository implements IProjectRepository {
   }
 
   async deleteProject(id: string): Promise<void> {
+    if (this.deleteError) throw this.deleteError
+
     this.projects.delete(id)
     this.deletedIds.push(id)
   }

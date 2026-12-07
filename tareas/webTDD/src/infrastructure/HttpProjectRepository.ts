@@ -1,0 +1,96 @@
+import type { Project } from '../models/Project'
+import type { IProjectRepository } from '../models/ports/IProjectRepository'
+
+interface HttpProjectRepositoryOptions {
+  /** Prefijo de la API. En producción Nginx lo proxya a Node. */
+  baseUrl?: string
+  /** Permite inyectar `fetch` en pruebas. */
+  fetchImpl?: typeof fetch
+}
+
+/**
+ * Adaptador HTTP del puerto `IProjectRepository`.
+ *
+ * La API guarda el proyecto completo, igual que IndexedDB. Por eso el
+ * controlador y la vista no necesitan saber si el almacenamiento es local
+ * o remoto.
+ */
+export class HttpProjectRepository implements IProjectRepository {
+  private readonly baseUrl: string
+  private readonly fetchImpl: typeof fetch
+
+  constructor({
+    baseUrl = '/api',
+    fetchImpl = globalThis.fetch,
+  }: HttpProjectRepositoryOptions = {}) {
+    this.baseUrl = baseUrl.replace(/\/$/, '')
+    this.fetchImpl = fetchImpl
+  }
+
+  async init(): Promise<void> {
+    await this.request('/health')
+  }
+
+  async listProjects(): Promise<Project[]> {
+    const data = await this.request<{ projects: Project[] }>('/projects')
+    return data.projects
+  }
+
+  async getProject(id: string): Promise<Project | null> {
+    const response = await this.fetchImpl(this.url(`/projects/${encodeURIComponent(id)}`), {
+      headers: { accept: 'application/json' },
+    })
+    if (response.status === 404) return null
+    return this.parse<Project>(response)
+  }
+
+  async saveProject(project: Project): Promise<void> {
+    await this.request(`/projects/${encodeURIComponent(project.id)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(project),
+    })
+  }
+
+  async deleteProject(id: string): Promise<void> {
+    await this.request(`/projects/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+  }
+
+  private url(path: string): string {
+    return `${this.baseUrl}${path}`
+  }
+
+  private async request<T = unknown>(
+    path: string,
+    init: RequestInit = {},
+  ): Promise<T> {
+    const response = await this.fetchImpl(this.url(path), {
+      ...init,
+      headers: {
+        accept: 'application/json',
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    })
+    return this.parse<T>(response)
+  }
+
+  private async parse<T>(response: Response): Promise<T> {
+    if (!response.ok) {
+      throw new Error(await this.errorMessage(response))
+    }
+    if (response.status === 204) return undefined as T
+    return await response.json() as T
+  }
+
+  private async errorMessage(response: Response): Promise<string> {
+    try {
+      const body = await response.json() as { error?: unknown }
+      if (typeof body.error === 'string' && body.error) return body.error
+    } catch {
+      // La respuesta no era JSON; se usa el código HTTP.
+    }
+    return `Error ${response.status}`
+  }
+}
