@@ -1,0 +1,27 @@
+[Unit]
+Description=webTDD API (Express + SQLite)
+Documentation=file:///opt/webtdd/README.md
+After=network.target
+
+[Service]
+Type=simple
+User=webtdd
+Group=webtdd
+WorkingDirectory=/opt/webtdd
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/webtdd/.env
+# Ajustar si Node está instalado en otra ruta (por ejemplo con nvm).
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+# El proceso solo necesita escribir en su base de datos.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/webtdd/data
+
+[Install]
+WantedBy=multi-user.target
