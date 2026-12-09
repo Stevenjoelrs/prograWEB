@@ -56,6 +56,21 @@ export default function App({
     return !dirty || window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos y continuar?')
   }
 
+  /**
+   * Limpia el error visible. El controlador guarda su propio error para los
+   * fallos de carga, así que hay que borrar ambos: si solo se limpia el de la
+   * vista, el aviso antiguo reaparece al cambiar de pantalla.
+   */
+  function clearError() {
+    setError(null)
+    controller.clearError()
+  }
+
+  function handleEditorError(message: string | null) {
+    if (message === null) clearError()
+    else setError(message)
+  }
+
   async function saveProject(project: Project) {
     setBusy(true)
     setError(null)
@@ -147,7 +162,7 @@ export default function App({
         <Button label="Nuevo proyecto" size="md" className="w-full" disabled={busy || controller.isLoading} onClick={() => {
           if (!canLeave()) return
           setDirty(false)
-          setError(null)
+          clearError()
           controller.selectProject(null)
           setCreating(true)
         }} />
@@ -159,7 +174,7 @@ export default function App({
                 if (!canLeave()) return
                 setDirty(false)
                 setCreating(false)
-                setError(null)
+                clearError()
                 controller.selectProject(project.id)
               }} />
           ))}
@@ -193,7 +208,7 @@ export default function App({
         ) : controller.activeProject ? (
           <>
             <EditorView key={controller.activeProject.id} project={controller.activeProject} busy={busy}
-              onSave={saveProject} canLeave={canLeave} onDirtyChange={setDirty} onError={setError} />
+              onSave={saveProject} canLeave={canLeave} onDirtyChange={setDirty} onError={handleEditorError} />
             <div className="project-footer"><Button label="Eliminar proyecto" variant="danger" size="sm" disabled={busy} onClick={() => { void deleteProject() }} /></div>
           </>
         ) : (

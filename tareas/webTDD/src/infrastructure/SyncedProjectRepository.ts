@@ -28,6 +28,17 @@ function isRetryable(error: unknown): boolean {
 }
 
 /**
+ * Conserva el detalle técnico junto al aviso para poder distinguir un fallo
+ * de red de uno del servidor sin tener que abrir las herramientas del
+ * navegador. También lo deja en la consola.
+ */
+function syncFailure(message: string, error: unknown): Error {
+  console.error(message, error)
+  const detail = error instanceof Error ? error.message : String(error)
+  return new Error(`${message} (${detail})`)
+}
+
+/**
  * Repositorio offline-first: el servidor es la fuente principal y
  * IndexedDB actúa como caché y cola de operaciones pendientes.
  *
@@ -101,8 +112,9 @@ export class SyncedProjectRepository implements IProjectRepository {
 
       await this.local.putPending({ id: project.id, type: 'save', project })
       this.online = false
-      throw new Error(
+      throw syncFailure(
         'No se pudo sincronizar con el servidor. Los cambios se guardaron en este dispositivo; vuelve a guardar o reabre la aplicación cuando el servidor esté disponible.',
+        error,
       )
     }
   }
@@ -123,8 +135,9 @@ export class SyncedProjectRepository implements IProjectRepository {
 
       await this.local.putPending({ id, type: 'delete' })
       this.online = false
-      throw new Error(
+      throw syncFailure(
         'No se pudo sincronizar la eliminación. Se reintentará al volver a abrir la aplicación.',
+        error,
       )
     }
   }
@@ -144,12 +157,33 @@ export class SyncedProjectRepository implements IProjectRepository {
 
     try {
       await this.remote.init()
+      this.online = true
+    } catch (error) {
+      console.warn('No se pudo conectar con el servidor; se usará la copia local:', error)
+      this.online = false
+      return
+    }
+
+    // Un proyecto local inválido no debe impedir que el resto se migre ni que
+    // la aplicación vuelva a cargar la lista del servidor.
+    try {
       await this.migrateIfNeeded()
+    } catch (error) {
+      console.warn('No se pudo completar la migración de la copia local:', error)
+    }
+
+    try {
       await this.flushPending()
+    } catch (error) {
+      console.warn('No se pudieron reintentar todas las operaciones pendientes:', error)
+    }
+
+    try {
       const current = await this.remote.listProjects()
       await this.local.replaceAll(current)
       this.online = true
-    } catch {
+    } catch (error) {
+      console.warn('No se pudo actualizar la copia local desde el servidor:', error)
       this.online = false
     }
   }
@@ -172,7 +206,15 @@ export class SyncedProjectRepository implements IProjectRepository {
 
     this.setMigrationState('pending')
     for (const project of localProjects) {
-      await this.remote.saveProject(project)
+      try {
+        await this.remote.saveProject(project)
+      } catch (error) {
+        // Si es un fallo de red, se reintenta en la próxima apertura. Si el
+        // servidor rechaza el proyecto, se omite para no bloquear la
+        // migración del resto.
+        if (isRetryable(error)) throw error
+        console.warn(`Se omite el proyecto local «${project.id}» en la migración:`, error)
+      }
     }
     this.setMigrationState('done')
   }

@@ -10,11 +10,21 @@ function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : 'No se pudo completar la operación'
 }
 
+type ProjectSelection =
+  | string
+  | null
+  | ((current: string | null) => string | null)
+
 export function useProjectController(repository: IProjectRepository) {
   const [projects, setProjects] = useState<Project[]>([])
-  const [activeProjectId, selectProject] = useState<string | null>(null)
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const [loadedRepository, setLoadedRepository] = useState<IProjectRepository | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  function selectProject(selection: ProjectSelection): void {
+    setError(null)
+    setActiveProjectId(selection)
+  }
 
   useEffect(() => {
     let active = true
@@ -113,5 +123,6 @@ export function useProjectController(repository: IProjectRepository) {
     updateProject,
     deleteProject,
     selectProject,
+    clearError: () => setError(null),
   }
 }

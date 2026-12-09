@@ -31,6 +31,15 @@ describe('HttpProjectRepository', () => {
     )
   })
 
+  it('invoca fetch con el contexto global para evitar Illegal invocation en Safari', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(response({ projects: [] }))
+    const repository = createRepository(fetchImpl)
+
+    await repository.listProjects()
+
+    expect(fetchImpl.mock.instances[0]).toBe(globalThis)
+  })
+
   it('lista los proyectos que devuelve la API', async () => {
     const projects = [buildProject(), buildProject()]
     const fetchImpl = jest.fn().mockResolvedValue(response({ projects }))

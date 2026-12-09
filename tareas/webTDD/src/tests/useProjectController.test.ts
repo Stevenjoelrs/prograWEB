@@ -173,6 +173,31 @@ describe('useProjectController', () => {
     expect(result.current.activeProject).toBeNull()
   })
 
+  it('limpia el error anterior al cambiar de proyecto', async () => {
+    const repository = new InMemoryProjectRepository()
+    const project = buildProject()
+    repository.seed(project)
+    const { result } = renderHook(() => useProjectController(repository))
+    await waitFor(() => expect(result.current.projects).toHaveLength(1))
+
+    repository.saveError = new Error('Sin conexión')
+    await act(async () => {
+      await expect(result.current.updateProject(project)).rejects.toThrow('Sin conexión')
+    })
+    expect(result.current.error).toBe('Sin conexión')
+
+    act(() => result.current.clearError())
+    expect(result.current.error).toBeNull()
+
+    await act(async () => {
+      await expect(result.current.updateProject(project)).rejects.toThrow('Sin conexión')
+    })
+    expect(result.current.error).toBe('Sin conexión')
+
+    act(() => result.current.selectProject(project.id))
+    expect(result.current.error).toBeNull()
+  })
+
   it('expone un error si falla la carga de proyectos', async () => {
     const repository = new InMemoryProjectRepository()
     repository.listError = new Error('No se pudo leer IndexedDB')

@@ -72,6 +72,27 @@ describe('editor de presentaciones', () => {
     await screen.findByText('Cambios guardados')
   })
 
+  it('oculta el aviso de error al cambiar de proyecto', async () => {
+    const repository = new InMemoryProjectRepository()
+    const first = buildProject({ id: 'first', name: 'Primero' })
+    const second = buildProject({ id: 'second', name: 'Segundo' })
+    repository.seed(first, second)
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true)
+    const user = userEvent.setup()
+    render(<App repository={repository} />)
+
+    await openProject('Primero')
+    await user.type(screen.getByLabelText('Título de la diapositiva'), ' editado')
+    repository.saveError = new Error('Sin conexión')
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión')
+
+    repository.saveError = null
+    await openProject('Segundo')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    confirm.mockRestore()
+  })
+
   it('avisa antes de abandonar un borrador o cerrar la página', async () => {
     const repository = new InMemoryProjectRepository()
     const project = buildProject()

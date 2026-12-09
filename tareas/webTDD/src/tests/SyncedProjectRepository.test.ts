@@ -40,6 +40,34 @@ describe('SyncedProjectRepository', () => {
     await expect(repository.listProjects()).resolves.toEqual([project])
   })
 
+  it('migra el resto aunque el servidor rechace un proyecto local', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const valid = buildProject({ id: 'valid', name: 'Válido' })
+    const invalid = buildProject({ id: 'invalid', name: 'Inválido' })
+    await local.saveProject(valid)
+    await local.saveProject(invalid)
+    const originalSave = remote.saveProject.bind(remote)
+    jest.spyOn(remote, 'saveProject').mockImplementation(async project => {
+      if (project.id === invalid.id) {
+        throw new HttpError('El proyecto no es válido', 400)
+      }
+      await originalSave(project)
+    })
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+
+    await expect(remote.getProject(valid.id)).resolves.toEqual(valid)
+    await expect(remote.getProject(invalid.id)).resolves.toBeNull()
+    // El servidor es la fuente: al recargar la lista, el proyecto rechazado
+    // desaparece de la caché en lugar de quedar bloqueando la sincronización.
+    await expect(local.getProject(invalid.id)).resolves.toBeNull()
+    expect(localStorage.getItem('webtdd:backend-migration')).toBe('done')
+    warn.mockRestore()
+  })
+
   it('usa el servidor como fuente cuando ya tiene proyectos', async () => {
     const local = createLocal()
     const remote = new InMemoryProjectRepository()
@@ -76,10 +104,12 @@ describe('SyncedProjectRepository', () => {
 
     const project = buildProject({ name: 'Guardado sin red' })
     remote.saveError = new Error('Sin conexión')
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {})
 
-    await expect(repository.saveProject(project)).rejects.toThrow(
-      'No se pudo sincronizar con el servidor',
-    )
+    const error = await repository.saveProject(project).catch(reason => reason)
+    expect(error.message).toContain('No se pudo sincronizar con el servidor')
+    expect(error.message).toContain('(Sin conexión)')
+    errorLog.mockRestore()
     await expect(local.getProject(project.id)).resolves.toEqual(project)
     await expect(local.listPending()).resolves.toEqual([
       { id: project.id, type: 'save', project },

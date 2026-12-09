@@ -40,7 +40,11 @@ export class HttpProjectRepository implements IProjectRepository {
     fetchImpl = globalThis.fetch,
   }: HttpProjectRepositoryOptions = {}) {
     this.baseUrl = baseUrl.replace(/\/$/, '')
-    this.fetchImpl = fetchImpl
+    // Safari/WebKit puede lanzar «Illegal invocation» si `fetch` se invoca
+    // como método de otro objeto. Se fija el contexto global una sola vez.
+    this.fetchImpl = typeof fetchImpl === 'function'
+      ? fetchImpl.bind(globalThis)
+      : () => Promise.reject(new Error('fetch no está disponible en este navegador'))
   }
 
   async init(): Promise<void> {
