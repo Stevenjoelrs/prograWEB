@@ -73,7 +73,7 @@ export default function App({
 
   async function saveProject(project: Project) {
     setBusy(true)
-    setError(null)
+    clearError()
     try { return await controller.updateProject(project) } finally { setBusy(false) }
   }
 
@@ -81,7 +81,7 @@ export default function App({
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     setBusy(true)
-    setError(null)
+    clearError()
     try {
       await controller.createProject({
         name: String(data.get('name') ?? ''),
@@ -99,7 +99,7 @@ export default function App({
     const project = controller.activeProject
     if (!project || !window.confirm(`¿Eliminar «${project.name}» y todas sus diapositivas? Esta acción no se puede deshacer.`)) return
     setBusy(true)
-    setError(null)
+    clearError()
     try {
       await controller.deleteProject(project.id)
       setDirty(false)
@@ -125,7 +125,7 @@ export default function App({
     if (!project) return
     if (dirty && !window.confirm('Hay cambios sin guardar. Se exportará la última versión guardada. ¿Quieres continuar?')) return
 
-    setError(null)
+    clearError()
     try {
       if (format === 'html') exporter.exportHtml(project)
       else exporter.exportPdf(project)
