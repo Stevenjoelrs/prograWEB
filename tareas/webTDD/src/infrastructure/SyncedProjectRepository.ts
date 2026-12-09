@@ -10,6 +10,24 @@ interface SyncedProjectRepositoryOptions {
 }
 
 /**
+ * Un fallo de red o del servidor (5xx, timeout, límite de peticiones) se
+ * puede reintentar. Un 4xx significa que la petición no es válida y
+ * reintentarla solo repetiría el mismo error.
+ *
+ * Se comprueba la forma del error, no una clase concreta, para que el
+ * repositorio siga dependiendo solo del puerto y no del adaptador HTTP.
+ */
+function isRetryable(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('status' in error)) {
+    return true
+  }
+
+  const status = (error as { status?: unknown }).status
+  if (typeof status !== 'number') return true
+  return status >= 500 || status === 408 || status === 429
+}
+
+/**
  * Repositorio offline-first: el servidor es la fuente principal y
  * IndexedDB actúa como caché y cola de operaciones pendientes.
  *
@@ -68,34 +86,56 @@ export class SyncedProjectRepository implements IProjectRepository {
   }
 
   async saveProject(project: Project): Promise<void> {
+    const previous = await this.local.getProject(project.id)
     await this.local.saveProject(project)
 
     try {
       await this.remote.saveProject(project)
       await this.local.deletePending(project.id)
       this.online = true
-    } catch {
+    } catch (error) {
+      if (!isRetryable(error)) {
+        await this.rollback(project.id, previous)
+        throw error
+      }
+
       await this.local.putPending({ id: project.id, type: 'save', project })
       this.online = false
       throw new Error(
-        'No se pudo sincronizar con el servidor. Los cambios se guardaron en este dispositivo y se reintentarán al reconectar.',
+        'No se pudo sincronizar con el servidor. Los cambios se guardaron en este dispositivo; vuelve a guardar o reabre la aplicación cuando el servidor esté disponible.',
       )
     }
   }
 
   async deleteProject(id: string): Promise<void> {
+    const previous = await this.local.getProject(id)
     await this.local.deleteProject(id)
 
     try {
       await this.remote.deleteProject(id)
       await this.local.deletePending(id)
       this.online = true
-    } catch {
+    } catch (error) {
+      if (!isRetryable(error)) {
+        if (previous) await this.rollback(id, previous)
+        throw error
+      }
+
       await this.local.putPending({ id, type: 'delete' })
       this.online = false
       throw new Error(
-        'No se pudo sincronizar la eliminación. Se reintentará al reconectar.',
+        'No se pudo sincronizar la eliminación. Se reintentará al volver a abrir la aplicación.',
       )
+    }
+  }
+
+  private async rollback(id: string, previous: Project | null): Promise<void> {
+    try {
+      if (previous) await this.local.saveProject(previous)
+      else await this.local.deleteProject(id)
+    } catch {
+      // Si la copia local tampoco se puede restaurar, se conserva el cambio;
+      // el servidor seguirá siendo la fuente al recargar.
     }
   }
 
@@ -140,12 +180,23 @@ export class SyncedProjectRepository implements IProjectRepository {
   private async flushPending(): Promise<void> {
     const pending = await this.local.listPending()
     for (const operation of pending) {
-      if (operation.type === 'save') {
-        await this.remote.saveProject(operation.project)
-      } else {
-        await this.remote.deleteProject(operation.id)
+      try {
+        if (operation.type === 'save') {
+          await this.remote.saveProject(operation.project)
+        } else {
+          await this.remote.deleteProject(operation.id)
+        }
+        await this.local.deletePending(operation.id)
+      } catch (error) {
+        if (isRetryable(error)) throw error
+
+        // El servidor rechazó la operación: reintentarla no la arreglará.
+        console.warn(
+          'Se descarta una operación pendiente rechazada por el servidor:',
+          error,
+        )
+        await this.local.deletePending(operation.id)
       }
-      await this.local.deletePending(operation.id)
     }
   }
 

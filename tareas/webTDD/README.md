@@ -92,8 +92,11 @@ Al iniciar la aplicación, `SyncedProjectRepository`:
 
 Si el servidor no responde, la biblioteca se carga desde IndexedDB. Al guardar,
 primero se escribe la copia local y después se envía al servidor. Si el envío
-falla, el cambio queda en la cola `pending`, se muestra un aviso y se reintenta
-en la siguiente apertura. Las eliminaciones funcionan igual.
+falla por red o por un error 5xx, el cambio queda en la cola `pending`, se
+muestra un aviso y se reintenta en la siguiente apertura. Las eliminaciones
+funcionan igual. Si la API responde con un 4xx, se muestra el mensaje real de
+validación y se revierte la copia local, porque reintentar la misma petición no
+la arreglaría.
 
 La estrategia es **last-write-wins**: no hay resolución de conflictos entre
 varios usuarios editando el mismo proyecto. El servidor siempre prevalece al

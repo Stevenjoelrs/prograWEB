@@ -9,6 +9,22 @@ interface HttpProjectRepositoryOptions {
 }
 
 /**
+ * Error de la API con su código HTTP.
+ *
+ * Permite distinguir un fallo de red (reintentable) de una respuesta del
+ * servidor (por ejemplo, una validación 400 que no tiene sentido reintentar).
+ */
+export class HttpError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'HttpError'
+    this.status = status
+  }
+}
+
+/**
  * Adaptador HTTP del puerto `IProjectRepository`.
  *
  * La API guarda el proyecto completo, igual que IndexedDB. Por eso el
@@ -78,7 +94,7 @@ export class HttpProjectRepository implements IProjectRepository {
 
   private async parse<T>(response: Response): Promise<T> {
     if (!response.ok) {
-      throw new Error(await this.errorMessage(response))
+      throw new HttpError(await this.errorMessage(response), response.status)
     }
     if (response.status === 204) return undefined as T
     return await response.json() as T

@@ -1,4 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb'
+import { HttpError } from '../infrastructure/HttpProjectRepository'
 import { IndexedDbProjectRepository } from '../infrastructure/IndexedDbProjectRepository'
 import { SyncedProjectRepository } from '../infrastructure/SyncedProjectRepository'
 import { buildProject } from './factories/projectFactory'
@@ -158,5 +159,52 @@ describe('SyncedProjectRepository', () => {
 
     await expect(repository.getProject(project.id)).resolves.toBeNull()
     await expect(local.getProject(project.id)).resolves.toBeNull()
+  })
+
+  it('propaga un error de validación sin encolarlo ni ensuciar la caché', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+    const project = buildProject()
+    remote.saveError = new HttpError('El campo name es obligatorio', 400)
+
+    await expect(repository.saveProject(project)).rejects.toThrow(
+      'El campo name es obligatorio',
+    )
+    await expect(local.getProject(project.id)).resolves.toBeNull()
+    await expect(local.listPending()).resolves.toEqual([])
+  })
+
+  it('restaura la copia local si el servidor rechaza el borrado', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const project = buildProject()
+    remote.seed(project)
+
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+    remote.deleteError = new HttpError('No autorizado', 403)
+
+    await expect(repository.deleteProject(project.id)).rejects.toThrow('No autorizado')
+    await expect(local.getProject(project.id)).resolves.toEqual(project)
+    await expect(local.listPending()).resolves.toEqual([])
+  })
+
+  it('descarta una operación pendiente rechazada al reabrir', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const project = buildProject()
+    await local.saveProject(project)
+    await local.putPending({ id: project.id, type: 'save', project })
+    localStorage.setItem('webtdd:backend-migration', 'done')
+    remote.saveError = new HttpError('Proyecto inválido', 400)
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+
+    await expect(local.listPending()).resolves.toEqual([])
+    warn.mockRestore()
   })
 })

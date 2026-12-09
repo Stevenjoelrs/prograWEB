@@ -1,4 +1,4 @@
-import { HttpProjectRepository } from '../infrastructure/HttpProjectRepository'
+import { HttpError, HttpProjectRepository } from '../infrastructure/HttpProjectRepository'
 import { buildContentSlide, buildProject } from './factories/projectFactory'
 
 function response(body: unknown, status = 200): Response {
@@ -102,6 +102,21 @@ describe('HttpProjectRepository', () => {
     await expect(repository.saveProject(buildProject())).rejects.toThrow(
       'El proyecto es demasiado grande',
     )
+  })
+
+  it('expone el código HTTP de la respuesta de error', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(
+      response({ error: 'El campo name es obligatorio' }, 400),
+    )
+    const repository = createRepository(fetchImpl)
+
+    const error = await repository.saveProject(buildProject()).catch(reason => reason)
+
+    expect(error).toBeInstanceOf(HttpError)
+    expect(error).toMatchObject({
+      status: 400,
+      message: 'El campo name es obligatorio',
+    })
   })
 
   it('usa el código HTTP si la respuesta de error no es JSON', async () => {
