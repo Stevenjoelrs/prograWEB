@@ -3,6 +3,14 @@ import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 const SCHEMA = `
+
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -13,6 +21,23 @@ const SCHEMA = `
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS user_project (
+    user_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner')),
+
+    PRIMARY KEY (user_id, project_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS user_project_one_owner
+    ON user_project (project_id)
+    WHERE role = 'owner';
+
+  CREATE INDEX IF NOT EXISTS user_project_by_project
+    ON user_project (project_id);
 
   CREATE INDEX IF NOT EXISTS projects_updated_at
     ON projects (updated_at DESC);
