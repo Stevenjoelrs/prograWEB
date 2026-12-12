@@ -58,6 +58,10 @@ export function openDatabase(filename = 'data/webtdd.db') {
   const database = new Database(filename)
   database.pragma('journal_mode = WAL')
   database.pragma('synchronous = NORMAL')
+  // SQLite trae las claves foráneas desactivadas por defecto. better-sqlite3
+  // las activa en su build, pero se declara aquí para no depender del driver
+  // y para que ON DELETE CASCADE funcione siempre.
+  database.pragma('foreign_keys = ON')
   database.exec(SCHEMA)
   return database
 }
