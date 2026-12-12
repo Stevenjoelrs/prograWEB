@@ -35,6 +35,24 @@ const errorResponse = {
   },
 }
 
+const unauthorizedResponse = {
+  description: 'Falta el token, no es válido o la cuenta ya no existe.',
+  content: {
+    'application/json': {
+      schema: { $ref: '#/components/schemas/Error' },
+      example: { error: 'Token inválido o expirado' },
+    },
+  },
+}
+
+const authExample = {
+  token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
+  user: {
+    id: 'usuario-1',
+    email: 'ada@example.com',
+  },
+}
+
 /**
  * Contrato OpenAPI del backend.
  *
@@ -53,6 +71,10 @@ export const openapi = {
       'portada, los layouts, las fechas y las URLs de imagen antes de escribir',
       'en SQLite. Los proyectos se devuelven ordenados por `updatedAt`',
       'descendente.',
+      '',
+      'Las rutas de `/projects` exigen un JWT. Obtén el token en',
+      '`/auth/register` o `/auth/login` y envíalo como',
+      '`Authorization: Bearer <token>`.',
     ].join('\n'),
   },
   servers: [
@@ -63,6 +85,10 @@ export const openapi = {
   ],
   tags: [
     {
+      name: 'Autenticación',
+      description: 'Registro, inicio de sesión y usuario actual.',
+    },
+    {
       name: 'Proyectos',
       description: 'CRUD de presentaciones y sus diapositivas.',
     },
@@ -72,6 +98,106 @@ export const openapi = {
     },
   ],
   paths: {
+    '/auth/register': {
+      post: {
+        tags: ['Autenticación'],
+        summary: 'Crea una cuenta y devuelve un token',
+        operationId: 'registerUser',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Credentials' },
+              example: {
+                email: 'ada@example.com',
+                password: 'secreto-largo',
+              },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: 'Cuenta creada y sesión iniciada.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/AuthResponse' },
+                example: authExample,
+              },
+            },
+          },
+          400: errorResponse,
+          409: {
+            description: 'El correo ya está registrado.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+                example: { error: 'El correo ya está registrado' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/auth/login': {
+      post: {
+        tags: ['Autenticación'],
+        summary: 'Inicia sesión y devuelve un token',
+        operationId: 'loginUser',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/Credentials' },
+              example: {
+                email: 'ada@example.com',
+                password: 'secreto-largo',
+              },
+            },
+          },
+        },
+        responses: {
+          200: {
+            description: 'Sesión iniciada.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/AuthResponse' },
+                example: authExample,
+              },
+            },
+          },
+          400: errorResponse,
+          401: {
+            description: 'Credenciales inválidas.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' },
+                example: { error: 'Credenciales inválidas' },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/auth/me': {
+      get: {
+        tags: ['Autenticación'],
+        summary: 'Devuelve el usuario autenticado',
+        operationId: 'getCurrentUser',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: {
+            description: 'Usuario dueño del token.',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/User' },
+                example: authExample.user,
+              },
+            },
+          },
+          401: unauthorizedResponse,
+        },
+      },
+    },
     '/health': {
       get: {
         tags: ['Estado'],
@@ -93,13 +219,14 @@ export const openapi = {
     '/projects': {
       get: {
         tags: ['Proyectos'],
-        summary: 'Lista todas las presentaciones',
+        summary: 'Lista las presentaciones del usuario autenticado',
         operationId: 'listProjects',
+        security: [{ bearerAuth: [] }],
         description:
-          'Devuelve los proyectos completos, incluidos sus diapositivas, ordenados por fecha de actualización descendente.',
+          'Devuelve solo los proyectos que pertenecen al usuario dueño del token, incluidos sus diapositivas, ordenados por fecha de actualización descendente.',
         responses: {
           200: {
-            description: 'Biblioteca de proyectos.',
+            description: 'Biblioteca de proyectos del usuario.',
             content: {
               'application/json': {
                 schema: {
@@ -116,6 +243,7 @@ export const openapi = {
               },
             },
           },
+          401: unauthorizedResponse,
         },
       },
     },
@@ -135,8 +263,11 @@ export const openapi = {
       ],
       get: {
         tags: ['Proyectos'],
-        summary: 'Recupera una presentación',
+        summary: 'Recupera una presentación del usuario autenticado',
         operationId: 'getProject',
+        security: [{ bearerAuth: [] }],
+        description:
+          'Solo devuelve el proyecto si pertenece al usuario dueño del token.',
         responses: {
           200: {
             description: 'Proyecto encontrado.',
@@ -147,18 +278,21 @@ export const openapi = {
               },
             },
           },
+          401: unauthorizedResponse,
           404: errorResponse,
         },
       },
       put: {
         tags: ['Proyectos'],
-        summary: 'Crea o reemplaza una presentación',
+        summary: 'Crea o reemplaza una presentación propia',
         operationId: 'saveProject',
+        security: [{ bearerAuth: [] }],
         description: [
           'Hace un upsert del proyecto completo. El id del cuerpo debe coincidir',
           'con el id de la URL. La primera diapositiva debe ser de tipo `title`;',
           'las demás, de tipo `content`. Se conserva `createdAt` si el proyecto',
-          'ya existía.',
+          'ya existía. Si el proyecto existe y pertenece a otro usuario, responde',
+          '404 sin revelar su existencia.',
         ].join('\n'),
         requestBody: {
           required: true,
@@ -180,6 +314,8 @@ export const openapi = {
             },
           },
           400: errorResponse,
+          401: unauthorizedResponse,
+          404: errorResponse,
           413: {
             description: 'El cuerpo supera el límite configurado (`MAX_BODY`).',
             content: {
@@ -193,20 +329,83 @@ export const openapi = {
       },
       delete: {
         tags: ['Proyectos'],
-        summary: 'Elimina una presentación',
+        summary: 'Elimina una presentación propia',
         operationId: 'deleteProject',
+        security: [{ bearerAuth: [] }],
         description:
-          'Elimina el proyecto y todas sus diapositivas. Es idempotente: responde 204 aunque el proyecto no exista.',
+          'Elimina el proyecto del usuario autenticado y todas sus diapositivas. Es idempotente: responde 204 aunque el proyecto no exista o sea de otro usuario.',
         responses: {
           204: {
             description: 'Proyecto eliminado (o ya inexistente).',
           },
+          401: unauthorizedResponse,
         },
       },
     },
   },
   components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description:
+          'Token devuelto por `/auth/register` o `/auth/login`. Se envía como `Authorization: Bearer <token>`.',
+      },
+    },
     schemas: {
+      Credentials: {
+        type: 'object',
+        required: ['email', 'password'],
+        properties: {
+          email: {
+            type: 'string',
+            format: 'email',
+            maxLength: 254,
+            example: 'ada@example.com',
+          },
+          password: {
+            type: 'string',
+            format: 'password',
+            minLength: 8,
+            maxLength: 200,
+            example: 'secreto-largo',
+          },
+        },
+        example: {
+          email: 'ada@example.com',
+          password: 'secreto-largo',
+        },
+      },
+      User: {
+        type: 'object',
+        required: ['id', 'email'],
+        properties: {
+          id: {
+            type: 'string',
+            example: 'usuario-1',
+          },
+          email: {
+            type: 'string',
+            format: 'email',
+            example: 'ada@example.com',
+          },
+        },
+        example: authExample.user,
+      },
+      AuthResponse: {
+        type: 'object',
+        required: ['token', 'user'],
+        properties: {
+          token: {
+            type: 'string',
+            description: 'JWT para el header `Authorization`.',
+            example: authExample.token,
+          },
+          user: { $ref: '#/components/schemas/User' },
+        },
+        example: authExample,
+      },
       Project: {
         type: 'object',
         required: ['id', 'name', 'date', 'slides', 'createdAt', 'updatedAt'],
