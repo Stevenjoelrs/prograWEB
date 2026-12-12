@@ -1,8 +1,12 @@
 import 'dotenv/config'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve } from 'node:path'
+import { assertAuthConfigured } from './auth.js'
 import { createApp } from './app.js'
 import { openDatabase } from './db.js'
+
+// Falla al arrancar (y no en la primera petición) si falta el secreto JWT.
+assertAuthConfigured()
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const databasePath = process.env.DB_PATH

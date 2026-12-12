@@ -86,6 +86,11 @@ export function createUserStore(database) {
     FROM users
     WHERE email = ?
   `)
+  const byId = database.prepare(`
+    SELECT id, email
+    FROM users
+    WHERE id = ?
+  `)
 
   async function register(email, password) {
     const normalizedEmail = normalizeEmail(email)
@@ -126,5 +131,13 @@ export function createUserStore(database) {
     return valid ? { id: row.id, email: row.email } : null
   }
 
-  return { register, authenticate }
+  /**
+   * Devuelve el usuario actual sin el hash. Lo usa `/api/auth/me` para
+   * comprobar que la cuenta del token sigue existiendo.
+   */
+  function findById(id) {
+    return byId.get(id) ?? null
+  }
+
+  return { register, authenticate, findById }
 }

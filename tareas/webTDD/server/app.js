@@ -4,9 +4,21 @@ import helmet from 'helmet'
 import swaggerUi from 'swagger-ui-express'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { requireAuth, signToken } from './auth.js'
 import { openapi } from './openapi.js'
-import { createProjectStore } from './projects.js'
-import { validateProject, ValidationError } from './validation.js'
+import { createProjectStore, ProjectNotFoundError } from './projects.js'
+import { createUserStore, ConflictError } from './users.js'
+import { validateCredentials, validateProject, ValidationError } from './validation.js'
+
+/**
+ * Express 4 no captura las promesas rechazadas de un handler `async`: sin este
+ * envoltorio, un error de `scrypt` o de SQLite se quedaría como unhandled
+ * rejection en vez de llegar al middleware de errores.
+ */
+function asyncHandler(handler) {
+  return (request, response, next) =>
+    Promise.resolve(handler(request, response, next)).catch(next)
+}
 
 /**
  * Construye la aplicación Express.
@@ -19,6 +31,7 @@ export function createApp({ database, staticDir } = {}) {
 
   const app = express()
   const store = createProjectStore(database)
+  const users = createUserStore(database)
 
   app.disable('x-powered-by')
   app.use(compression())
@@ -67,12 +80,46 @@ export function createApp({ database, staticDir } = {}) {
     response.json({ ok: true, uptime: process.uptime() })
   })
 
-  app.get('/api/projects', (_request, response) => {
-    response.json({ projects: store.list() })
+  // --- Autenticación (pública) -------------------------------------------------
+
+  app.post('/api/auth/register', asyncHandler(async (request, response) => {
+    const { email, password } = validateCredentials(request.body)
+    const user = await users.register(email, password)
+    return response.status(201).json({
+      token: signToken(user),
+      user: { id: user.id, email: user.email },
+    })
+  }))
+
+  app.post('/api/auth/login', asyncHandler(async (request, response) => {
+    const { email, password } = validateCredentials(request.body)
+    const user = await users.authenticate(email, password)
+    if (!user) {
+      // Mismo mensaje para correo inexistente y contraseña incorrecta.
+      return response.status(401).json({ error: 'Credenciales inválidas' })
+    }
+    return response.json({ token: signToken(user), user })
+  }))
+
+  app.get('/api/auth/me', requireAuth, (request, response) => {
+    const user = users.findById(request.userId)
+    if (!user) {
+      // El token es válido pero la cuenta ya no existe.
+      return response.status(401).json({ error: 'Sesión inválida' })
+    }
+    return response.json(user)
+  })
+
+  // --- Proyectos (requieren token) --------------------------------------------
+
+  app.use('/api/projects', requireAuth)
+
+  app.get('/api/projects', (request, response) => {
+    response.json({ projects: store.list(request.userId) })
   })
 
   app.get('/api/projects/:id', (request, response) => {
-    const project = store.get(request.params.id)
+    const project = store.get(request.userId, request.params.id)
     if (!project) {
       return response.status(404).json({ error: 'Proyecto no encontrado' })
     }
@@ -84,11 +131,12 @@ export function createApp({ database, staticDir } = {}) {
     if (project.id !== request.params.id) {
       throw new ValidationError('El id del proyecto no coincide con la URL')
     }
-    return response.json(store.save(project))
+    return response.json(store.save(request.userId, project))
   })
 
   app.delete('/api/projects/:id', (request, response) => {
-    store.remove(request.params.id)
+    // Idempotente y sin filtrar si el id existía o era de otro usuario.
+    store.remove(request.userId, request.params.id)
     return response.status(204).end()
   })
 
@@ -108,6 +156,12 @@ export function createApp({ database, staticDir } = {}) {
     if (response.headersSent) return next(error)
     if (error instanceof ValidationError) {
       return response.status(400).json({ error: error.message })
+    }
+    if (error instanceof ConflictError) {
+      return response.status(409).json({ error: error.message })
+    }
+    if (error instanceof ProjectNotFoundError) {
+      return response.status(404).json({ error: error.message })
     }
     if (error?.type === 'entity.too.large') {
       return response.status(413).json({ error: 'El proyecto es demasiado grande' })
