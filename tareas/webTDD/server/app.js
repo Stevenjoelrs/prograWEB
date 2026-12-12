@@ -1,4 +1,5 @@
 import compression from 'compression'
+import cors from 'cors'
 import express from 'express'
 import helmet from 'helmet'
 import swaggerUi from 'swagger-ui-express'
@@ -21,19 +22,50 @@ function asyncHandler(handler) {
 }
 
 /**
+ * Orígenes permitidos por CORS, separados por coma. Vacío = ninguno.
+ *
+ * Por defecto no se permite ningún origen cruzado: en desarrollo el proxy de
+ * Vite y en producción Nginx hacen que frontend y API sean el mismo origen.
+ * Solo se abre cuando de verdad se necesita (por ejemplo,
+ * `CORS_ORIGIN=http://localhost:5173`).
+ */
+function parseCorsOrigins(value) {
+  return (value ?? '')
+    .split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean)
+}
+
+/**
  * Construye la aplicación Express.
  *
  * Se recibe la base de datos ya abierta para que las pruebas puedan usar
  * SQLite en memoria y para que `server/index.js` controle el ciclo de vida.
+ * `corsOrigin` permite inyectar los orígenes en las pruebas; en producción
+ * se toma de `CORS_ORIGIN`.
  */
-export function createApp({ database, staticDir } = {}) {
+export function createApp({ database, staticDir, corsOrigin } = {}) {
   if (!database) throw new Error('createApp requiere una base de datos')
 
   const app = express()
   const store = createProjectStore(database)
   const users = createUserStore(database)
+  const allowedOrigins = parseCorsOrigins(
+    corsOrigin ?? process.env.CORS_ORIGIN,
+  )
 
   app.disable('x-powered-by')
+
+  // CORS va antes que `requireAuth`: el preflight `OPTIONS` no lleva token y
+  // debe resolverse aquí, sin llegar al middleware de autenticación.
+  app.use(cors({
+    origin: allowedOrigins.length > 0 ? allowedOrigins : false,
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    // El JWT viaja en `Authorization`, no en cookies: no hacen falta
+    // credenciales CORS ni protección CSRF por cookie.
+    credentials: false,
+  }))
   app.use(compression())
 
   // Swagger UI usa scripts inline: se monta antes de la CSP global para no
