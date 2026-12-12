@@ -63,6 +63,17 @@ test('usa un salt distinto para cada usuario', async context => {
   assert.notEqual(rows[0].password_hash, rows[1].password_hash)
 })
 
+test('busca un usuario por id sin exponer el hash', async context => {
+  const { users } = createStore(context)
+  const created = await users.register('persona@example.com', 'secreto-largo')
+
+  assert.deepEqual(users.findById(created.id), {
+    id: created.id,
+    email: 'persona@example.com',
+  })
+  assert.equal(users.findById('no-existe'), null)
+})
+
 test('no falla si el hash almacenado tiene un formato inválido', async context => {
   const { database, users } = createStore(context)
   const user = await users.register('persona@example.com', 'secreto-largo')
