@@ -176,3 +176,39 @@ export function validateProject(value) {
     updatedAt: isoDateTime(value.updatedAt, 'updatedAt'),
   }
 }
+
+const MAX_EMAIL = 254
+const MIN_PASSWORD = 8
+const MAX_PASSWORD = 200
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/**
+ * Valida las credenciales de registro y login antes de tocar la base.
+ *
+ * El email se normaliza (trim + minúsculas) porque la identidad debe ser
+ * estable y el esquema compara sin distinguir mayúsculas. La contraseña NO se
+ * recorta: los espacios forman parte de lo que el usuario eligió.
+ */
+export function validateCredentials(value) {
+  if (!isObject(value)) fail('Las credenciales deben ser un objeto')
+
+  const email = text(value.email, 'email', {
+    required: true,
+    max: MAX_EMAIL,
+    trim: true,
+  }).toLowerCase()
+
+  if (!EMAIL_PATTERN.test(email)) fail('El campo email no es válido')
+
+  if (typeof value.password !== 'string') {
+    fail('El campo password debe ser texto')
+  }
+  if (value.password.length < MIN_PASSWORD) {
+    fail(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres`)
+  }
+  if (value.password.length > MAX_PASSWORD) {
+    fail(`La contraseña no puede superar los ${MAX_PASSWORD} caracteres`)
+  }
+
+  return { email, password: value.password }
+}
