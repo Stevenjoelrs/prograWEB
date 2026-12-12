@@ -485,6 +485,30 @@ test('publica el contrato OpenAPI y Swagger UI', async () => {
       200,
     )
 
+    assert.ok(spec.body.paths['/auth/register'].post)
+    assert.ok(spec.body.paths['/auth/login'].post)
+    assert.ok(spec.body.paths['/auth/me'].get)
+    assert.equal(
+      spec.body.components.securitySchemes.bearerAuth.scheme,
+      'bearer',
+    )
+    assert.deepEqual(
+      spec.body.paths['/projects'].get.security,
+      [{ bearerAuth: [] }],
+    )
+    assert.deepEqual(
+      spec.body.paths['/projects/{id}'].put.security,
+      [{ bearerAuth: [] }],
+    )
+    assert.deepEqual(
+      spec.body.paths['/auth/me'].get.security,
+      [{ bearerAuth: [] }],
+    )
+    assert.ok(spec.body.components.schemas.Credentials)
+    assert.ok(spec.body.components.schemas.User)
+    assert.ok(spec.body.components.schemas.AuthResponse)
+    assert.ok(spec.body.paths['/projects'].get.responses['401'])
+
     const docs = await fetch(`${baseUrl}/api/docs/`)
     assert.equal(docs.status, 200)
     assert.match(docs.headers.get('content-type'), /text\/html/)
