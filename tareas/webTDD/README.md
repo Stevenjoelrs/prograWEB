@@ -5,12 +5,15 @@
 # webTDD · Editor de presentaciones
 
 Aplicación web full-stack para crear, editar, organizar y presentar diapositivas.
-El frontend es **tablet-first**: la base visual parte de 768 px de ancho y en
-teléfonos se acepta la vista de tablet como mínimo funcional.
+El acceso está protegido con cuentas de usuario: cada persona ve únicamente su
+propia biblioteca. El frontend es **tablet-first**: la base visual parte de
+768 px de ancho y en teléfonos se acepta la vista de tablet como mínimo
+funcional.
 
 Los proyectos se guardan en un backend Node/Express con SQLite. El navegador
 mantiene además una copia en IndexedDB para abrir la biblioteca sin conexión y
-reintentar los cambios pendientes cuando vuelve la red.
+reintentar los cambios pendientes cuando vuelve la red. La copia local es por
+usuario, así que dos cuentas del mismo navegador nunca comparten proyectos.
 
 ## Stack
 
@@ -18,6 +21,7 @@ reintentar los cambios pendientes cuando vuelve la red.
 - Vite
 - Tailwind CSS v4
 - Node.js + Express + SQLite (`better-sqlite3`)
+- Autenticación con JWT (`jsonwebtoken`) y contraseñas con `scrypt`
 - IndexedDB como caché local y cola de operaciones pendientes
 - Jest + React Testing Library + `fake-indexeddb`
 - `node:test` para las pruebas de la API
@@ -54,16 +58,18 @@ interfaces, no de implementaciones concretas:
 .
 ├── server/                 API Express + SQLite
 │   ├── app.js              rutas, validación, estáticos y errores
+│   ├── auth.js             firma y verificación de JWT, middleware Bearer
 │   ├── db.js               esquema y conexión SQLite
 │   ├── index.js            arranque y apagado ordenado
 │   ├── openapi.js          contrato OpenAPI para Swagger UI
 │   ├── projects.js         adaptador SQLite del agregado Project
+│   ├── users.js            registro, login y hashing con scrypt
 │   └── validation.js       validación y normalización de entrada
 ├── src/
-│   ├── models/             contratos e interfaces (Project, Slide, ports)
-│   ├── infrastructure/     IndexedDB, HTTP, repositorio sincronizado, exportador
+│   ├── models/             contratos e interfaces (Project, Slide, Auth, ports)
+│   ├── infrastructure/     IndexedDB, HTTP, auth, repositorio sincronizado, exportador
 │   ├── controllers/        hooks con la lógica de negocio
-│   ├── views/              componentes presentacionales y contenedores
+│   ├── views/              login, componentes presentacionales y contenedores
 │   └── tests/              pruebas unitarias e integración
 ├── deploy/                 Nginx, systemd y script de despliegue
 └── data/                   base SQLite local (ignorada por git)
@@ -72,10 +78,13 @@ interfaces, no de implementaciones concretas:
 El puerto `IProjectRepository` permite sustituir el almacenamiento sin tocar
 controladores ni vistas:
 
-- `HttpProjectRepository`: habla con la API REST.
+- `HttpProjectRepository`: habla con la API REST y añade el token Bearer.
 - `IndexedDbProjectRepository`: guarda la caché local y la cola `pending`.
 - `SyncedProjectRepository`: coordina ambos. El servidor es la fuente principal;
   IndexedDB es la copia de respaldo.
+
+`AuthClient` encapsula `/api/auth`. `tokenStorage` guarda token y usuario en
+`localStorage`, y `AuthView` es la pantalla de entrada.
 
 `IProjectExporter` define la exportación. `HtmlProjectExporter` genera un HTML
 autónomo y abre la impresión del navegador para guardar como PDF.
@@ -98,19 +107,59 @@ funcionan igual. Si la API responde con un 4xx, se muestra el mensaje real de
 validación y se revierte la copia local, porque reintentar la misma petición no
 la arreglaría.
 
+Un `401` no es un fallo de red: la credencial ya no sirve. En ese caso el
+repositorio propaga el error en lugar de leer la caché, conserva las operaciones
+pendientes y la aplicación vuelve al login. Así una sesión expirada no borra
+trabajo sin guardar.
+
+Cada usuario usa su propia base local (`webtdd-<id-de-usuario>`) y su propia
+clave de migración (`webtdd:backend-migration:webtdd-<id>`). La caché anterior
+sin cuenta no se migra automáticamente.
+
 La estrategia es **last-write-wins**: no hay resolución de conflictos entre
-varios usuarios editando el mismo proyecto. El servidor siempre prevalece al
-reconectar.
+varias pestañas o dispositivos de la misma cuenta. El servidor siempre prevalece
+al reconectar. Cada proyecto pertenece a un único usuario; todavía no se puede
+compartir ni colaborar en la misma presentación.
+
+## Autenticación
+
+- **Registro** (`POST /api/auth/register`): correo y contraseña de 8 a 200
+  caracteres. El correo se normaliza y es único; un duplicado responde `409`.
+  La contraseña se guarda como hash `scrypt` con sal; nunca en claro.
+- **Login** (`POST /api/auth/login`): devuelve `401` con un mensaje genérico
+  tanto si el correo no existe como si la contraseña es incorrecta.
+- **Token**: JWT firmado con `JWT_SECRET`, con el id del usuario en `sub` y una
+  duración de 7 días (`JWT_EXPIRES_IN`). Solo lleva el correo como dato público.
+- **Sesión en el navegador**: token y usuario en `localStorage`
+  (`webtdd:token`, `webtdd:user`). La contraseña nunca se guarda.
+- **Arranque**: si hay token guardado, se valida con `GET /api/auth/me` antes de
+  mostrar la biblioteca. Un `200` abre la app; un `401` limpia la sesión y vuelve
+  al login; un error de red conserva la sesión para trabajar con la caché local.
+- **Logout**: elimina token y usuario del navegador, cierra IndexedDB y vuelve al
+  login. El token no se revoca en el servidor (ver limitaciones).
+- **Protección**: `/api/projects` y `/api/auth/me` exigen `Authorization: Bearer
+  <token>`. `/api/health`, `/api/openapi.json`, `/api/docs` y las rutas de
+  registro y login son públicas.
+- **Aislamiento**: la tabla intermedia `user_project` relaciona usuarios con
+  proyectos. Todas las consultas se filtran por el dueño del token, así que
+  adivinar un id ajeno devuelve `404`.
+
+El login es la primera pantalla: reutiliza el lenguaje visual de la app (fondo
+negro, tipografía Inter, acento rojo, bordes rectos y botones de 44 px) y
+permite alternar entre iniciar sesión y crear cuenta.
 
 ## API
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |
+| `POST` | `/api/auth/register` | Crea la cuenta y devuelve token y usuario |
+| `POST` | `/api/auth/login` | Verifica credenciales y devuelve token y usuario |
+| `GET` | `/api/auth/me` | Usuario del token (requiere Bearer) |
 | `GET` | `/api/health` | Estado del servicio |
-| `GET` | `/api/projects` | Lista de proyectos, del más reciente al más antiguo |
-| `GET` | `/api/projects/:id` | Proyecto completo o `404` |
-| `PUT` | `/api/projects/:id` | Crea o reemplaza el proyecto completo |
-| `DELETE` | `/api/projects/:id` | Elimina el proyecto (idempotente) |
+| `GET` | `/api/projects` | Proyectos del usuario, del más reciente al más antiguo |
+| `GET` | `/api/projects/:id` | Proyecto completo o `404` (requiere Bearer) |
+| `PUT` | `/api/projects/:id` | Crea o reemplaza el proyecto completo (requiere Bearer) |
+| `DELETE` | `/api/projects/:id` | Elimina el proyecto, idempotente (requiere Bearer) |
 
 La API valida el agregado completo antes de escribir: nombre obligatorio, fechas
 ISO, primera diapositiva de tipo `title`, layouts conocidos, URLs de imagen
@@ -124,9 +173,11 @@ Con el backend levantado, Swagger UI está disponible en:
 - Desarrollo: `http://127.0.0.1:3000/api/docs`
 - Producción (a través de Nginx): `http://localhost/api/docs`
 
-El contrato OpenAPI 3.0 se publica en `/api/openapi.json`. Desde Swagger UI se
-puede probar el CRUD completo con **Try it out**: listar, consultar, guardar
-(upsert con `PUT`) y eliminar proyectos. El ejemplo de `PUT` usa el id
+El contrato OpenAPI 3.0 se publica en `/api/openapi.json` e incluye el esquema
+de seguridad `bearerAuth`. Desde Swagger UI se puede probar todo con **Try it
+out**: primero `POST /auth/register` o `POST /auth/login`, copiar el `token` de
+la respuesta, pulsar **Authorize** e introducirlo, y después listar, consultar,
+guardar (upsert con `PUT`) y eliminar proyectos. El ejemplo de `PUT` usa el id
 `demo-project`; si se cambia el id del cuerpo, hay que cambiar también el de la
 URL.
 
@@ -183,6 +234,9 @@ pnpm build
 | `HOST` | `127.0.0.1` | Interfaz de escucha; no exponer Node directamente |
 | `DB_PATH` | `./data/webtdd.db` | Ruta del archivo SQLite |
 | `MAX_BODY` | `2mb` | Límite del JSON de cada proyecto |
+| `JWT_SECRET` | *(obligatorio)* | Secreto para firmar los tokens. Sin él el servidor no arranca |
+| `JWT_EXPIRES_IN` | `7d` | Duración del token (formato de `jsonwebtoken`) |
+| `CORS_ORIGIN` | *(vacío)* | Orígenes permitidos, separados por coma. Vacío = ninguno |
 
 ### 3. Nginx
 
@@ -229,10 +283,17 @@ curl http://localhost/api/health
 journalctl -u webtdd -f
 ```
 
-La API no incluye autenticación: si el servidor es público, protege `/api/`
-con autenticación básica de Nginx, una VPN o una capa equivalente. El frontend
-y la API deben servirse por el mismo origen para que las cookies y la política
-CSP sigan siendo simples.
+La API exige `Authorization: Bearer` en `/api/projects` y `/api/auth/me`.
+`JWT_SECRET` es obligatorio: generar uno propio por entorno con
+`openssl rand -base64 32` y no versionarlo. Como el token viaja en cada
+petición, servir la aplicación por HTTPS. CORS está cerrado por defecto
+(`CORS_ORIGIN` vacío) porque Nginx publica frontend y API desde el mismo
+origen; solo se abre si el navegador llama a la API directamente.
+
+Limitaciones conocidas: no hay refresh tokens, revocación de sesión ni
+recuperación de contraseña. El logout limpia el token del navegador, pero no lo
+invalida en el servidor hasta que expira. Para un despliegue público conviene
+añadir rate limiting en `/api/auth/*` y HTTPS obligatorio.
 
 La base usa WAL. Para respaldarla de forma consistente, usar la copia en línea
 de SQLite o detener el servicio antes de copiar los archivos:
@@ -248,6 +309,7 @@ sudo -u webtdd sqlite3 /opt/webtdd/data/webtdd.db ".backup '/tmp/webtdd.db'"
 - [x] Fase 3: componentes UI, layouts y modos edición/presentación
 - [ ] HU-04: copiar y mover diapositivas entre proyectos
 - [x] Fase 4: backend, caché offline, exportación HTML/PDF y despliegue
+- [x] Fase 5: autenticación con JWT, biblioteca por usuario y login
 
 ## Fase 2
 
@@ -302,3 +364,25 @@ La exportación HTML/PDF reutiliza el modelo del proyecto y genera un documento
 independiente de React. Nginx sirve el frontend compilado y proxyfica la API;
 systemd mantiene el proceso Node y el script de despliegue automatiza la
 publicación.
+
+## Fase 5
+
+La API incorpora cuentas propias. El esquema añade `users` (correo único y hash
+`scrypt` con sal) y la tabla intermedia `user_project`, que relaciona cada
+proyecto con su dueño. `POST /api/auth/register` crea la cuenta,
+`POST /api/auth/login` verifica las credenciales y `GET /api/auth/me` devuelve
+el usuario del token. Todas las rutas de proyectos pasan por `requireAuth` y
+filtran por el dueño, así que cada cuenta ve solo su biblioteca.
+
+El frontend antepone el login a la aplicación. `AuthClient` habla con
+`/api/auth`, `tokenStorage` guarda token y usuario en `localStorage`, y
+`HttpProjectRepository` añade `Authorization: Bearer` en cada petición. Al
+arrancar con un token guardado, `App` lo valida contra `/api/auth/me`: si es
+válido abre la biblioteca, si el servidor responde `401` limpia la sesión y si
+falla la red conserva la sesión para el modo offline.
+
+`IndexedDbProjectRepository` recibe el nombre de la base y la app usa
+`webtdd-<id-de-usuario>`. La clave de migración también es por base, de modo que
+una cuenta no marca como migrada la caché de otra. Un `401` en cualquier punto
+de la sincronización se propaga: no cae a la caché, no descarta operaciones
+pendientes y la app cierra la sesión.
