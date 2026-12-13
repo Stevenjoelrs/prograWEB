@@ -9,10 +9,11 @@ function response(body: unknown, status = 200): Response {
   } as Response
 }
 
-function createRepository(fetchImpl: jest.Mock) {
+function createRepository(fetchImpl: jest.Mock, token: string | null = null) {
   return new HttpProjectRepository({
     baseUrl: 'http://api.test/api',
     fetchImpl: fetchImpl as unknown as typeof fetch,
+    tokenProvider: () => token,
   })
 }
 
@@ -137,5 +138,51 @@ describe('HttpProjectRepository', () => {
     const repository = createRepository(fetchImpl)
 
     await expect(repository.listProjects()).rejects.toThrow('Error 502')
+  })
+
+  it('envía el token en listar, obtener, guardar y eliminar', async () => {
+    const project = buildProject()
+    const fetchImpl = jest.fn()
+      .mockResolvedValueOnce(response({ projects: [project] }))
+      .mockResolvedValueOnce(response(project))
+      .mockResolvedValueOnce(response(project))
+      .mockResolvedValueOnce(response(null, 204))
+    const repository = createRepository(fetchImpl, 'token-123')
+
+    await repository.listProjects()
+    await repository.getProject(project.id)
+    await repository.saveProject(project)
+    await repository.deleteProject(project.id)
+
+    for (const [, init] of fetchImpl.mock.calls) {
+      expect(init).toEqual(expect.objectContaining({
+        headers: expect.objectContaining({
+          authorization: 'Bearer token-123',
+        }),
+      }))
+    }
+  })
+
+  it('no envía Authorization cuando no hay token', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(response({ projects: [] }))
+    const repository = createRepository(fetchImpl)
+
+    await repository.listProjects()
+
+    const [, init] = fetchImpl.mock.calls[0]
+    expect(init.headers).not.toHaveProperty('authorization')
+  })
+
+  it('propaga un 401 con su estado', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(
+      response({ error: 'Falta el token de autenticación' }, 401),
+    )
+    const repository = createRepository(fetchImpl)
+
+    await expect(repository.listProjects()).rejects.toMatchObject({
+      name: 'HttpError',
+      status: 401,
+      message: 'Falta el token de autenticación',
+    })
   })
 })

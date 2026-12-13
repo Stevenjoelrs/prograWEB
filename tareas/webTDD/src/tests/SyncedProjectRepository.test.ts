@@ -64,7 +64,7 @@ describe('SyncedProjectRepository', () => {
     // El servidor es la fuente: al recargar la lista, el proyecto rechazado
     // desaparece de la caché en lugar de quedar bloqueando la sincronización.
     await expect(local.getProject(invalid.id)).resolves.toBeNull()
-    expect(localStorage.getItem('webtdd:backend-migration')).toBe('done')
+    expect(localStorage.getItem(`webtdd:backend-migration:${local.databaseName}`)).toBe('done')
     warn.mockRestore()
   })
 
@@ -227,7 +227,7 @@ describe('SyncedProjectRepository', () => {
     const project = buildProject()
     await local.saveProject(project)
     await local.putPending({ id: project.id, type: 'save', project })
-    localStorage.setItem('webtdd:backend-migration', 'done')
+    localStorage.setItem(`webtdd:backend-migration:${local.databaseName}`, 'done')
     remote.saveError = new HttpError('Proyecto inválido', 400)
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -291,7 +291,7 @@ describe('SyncedProjectRepository', () => {
     const repository = new SyncedProjectRepository({ local, remote })
 
     await expect(repository.init()).rejects.toMatchObject({ status: 401 })
-    expect(localStorage.getItem('webtdd:backend-migration')).not.toBe('done')
+    expect(localStorage.getItem(`webtdd:backend-migration:${local.databaseName}`)).not.toBe('done')
     warn.mockRestore()
   })
 
@@ -301,7 +301,7 @@ describe('SyncedProjectRepository', () => {
     const project = buildProject()
     await local.saveProject(project)
     await local.putPending({ id: project.id, type: 'save', project })
-    localStorage.setItem('webtdd:backend-migration', 'done')
+    localStorage.setItem(`webtdd:backend-migration:${local.databaseName}`, 'done')
     remote.saveError = new HttpError('Falta el token de autenticación', 401)
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
@@ -344,5 +344,16 @@ describe('SyncedProjectRepository', () => {
     })
     await expect(local.getProject(project.id)).resolves.toEqual(project)
     await expect(local.listPending()).resolves.toEqual([])
+  })
+
+  it('cierra la base local al cerrar el repositorio', () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const close = jest.spyOn(local, 'close')
+    const repository = new SyncedProjectRepository({ local, remote })
+
+    repository.close()
+
+    expect(close).toHaveBeenCalledTimes(1)
   })
 })

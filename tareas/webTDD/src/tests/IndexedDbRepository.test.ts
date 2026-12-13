@@ -248,4 +248,21 @@ describe('IndexedDbProjectRepository', () => {
     await expect(repository.getProject(project.id)).resolves.toEqual(project)
     await expect(repository.listPending()).resolves.toEqual([])
   })
+
+  it('aísla los datos entre bases con nombres distintos', async () => {
+    const other = new IndexedDbProjectRepository({
+      factory,
+      databaseName: `${databaseName}-otro`,
+    })
+    const project = buildProject()
+
+    try {
+      await repository.saveProject(project)
+
+      await expect(other.listProjects()).resolves.toEqual([])
+      await expect(other.getProject(project.id)).resolves.toBeNull()
+    } finally {
+      other.close()
+    }
+  })
 })
