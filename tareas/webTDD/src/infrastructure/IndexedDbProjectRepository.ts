@@ -9,7 +9,8 @@ const DATABASE_VERSION = 2
 
 export class IndexedDbProjectRepository implements IProjectRepository {
   private readonly factory: IDBFactory
-  private readonly databaseName: string
+  /** Nombre visible para que el repositorio sincronizado derive su clave. */
+  readonly databaseName: string
   private connection: Promise<IDBDatabase> | null = null
 
   constructor({
