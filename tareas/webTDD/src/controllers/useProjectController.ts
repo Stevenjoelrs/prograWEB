@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { isUnauthorized } from '../infrastructure/errors'
 import type { Project } from '../models/Project'
 import type { IProjectRepository } from '../models/ports/IProjectRepository'
 
@@ -15,11 +16,24 @@ type ProjectSelection =
   | null
   | ((current: string | null) => string | null)
 
-export function useProjectController(repository: IProjectRepository) {
+interface ProjectControllerOptions {
+  /** Se llama ante un 401 para que la app cierre la sesión. */
+  onUnauthorized?: () => void
+}
+
+export function useProjectController(
+  repository: IProjectRepository,
+  { onUnauthorized }: ProjectControllerOptions = {},
+) {
+  const unauthorized = useRef(onUnauthorized)
   const [projects, setProjects] = useState<Project[]>([])
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const [loadedRepository, setLoadedRepository] = useState<IProjectRepository | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    unauthorized.current = onUnauthorized
+  }, [onUnauthorized])
 
   function selectProject(selection: ProjectSelection): void {
     setError(null)
@@ -39,9 +53,13 @@ export function useProjectController(repository: IProjectRepository) {
         }
       } catch (reason) {
         if (active) {
-          setProjects([])
-          selectProject(null)
-          setError(errorMessage(reason))
+          if (isUnauthorized(reason)) {
+            unauthorized.current?.()
+          } else {
+            setProjects([])
+            selectProject(null)
+            setError(errorMessage(reason))
+          }
         }
       } finally {
         if (active) setLoadedRepository(repository)
@@ -72,7 +90,8 @@ export function useProjectController(repository: IProjectRepository) {
       ].toSorted(byUpdatedAt))
       return saved
     } catch (reason) {
-      setError(errorMessage(reason))
+      if (isUnauthorized(reason)) unauthorized.current?.()
+      else setError(errorMessage(reason))
       throw reason
     }
   }
@@ -106,7 +125,8 @@ export function useProjectController(repository: IProjectRepository) {
       setProjects(current => current.filter(project => project.id !== id))
       selectProject(current => current === id ? null : current)
     } catch (reason) {
-      setError(errorMessage(reason))
+      if (isUnauthorized(reason)) unauthorized.current?.()
+      else setError(errorMessage(reason))
       throw reason
     }
   }
