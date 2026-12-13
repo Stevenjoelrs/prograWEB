@@ -28,6 +28,18 @@ function isRetryable(error: unknown): boolean {
 }
 
 /**
+ * Un 401 no significa “el servidor no está disponible”: significa que la
+ * credencial ya no sirve. Nunca debe resolverse con la caché local ni hacer
+ * que se descarten operaciones pendientes; la capa superior cerrará sesión.
+ */
+function isUnauthorized(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('status' in error)) {
+    return false
+  }
+  return (error as { status?: unknown }).status === 401
+}
+
+/**
  * Conserva el detalle técnico junto al aviso para poder distinguir un fallo
  * de red de uno del servidor sin tener que abrir las herramientas del
  * navegador. También lo deja en la consola.
@@ -69,7 +81,8 @@ export class SyncedProjectRepository implements IProjectRepository {
         const projects = await this.remote.listProjects()
         await this.local.replaceAll(projects)
         return projects
-      } catch {
+      } catch (error) {
+        if (isUnauthorized(error)) throw error
         this.online = false
       }
     }
@@ -81,7 +94,8 @@ export class SyncedProjectRepository implements IProjectRepository {
       let project: Project | null
       try {
         project = await this.remote.getProject(id)
-      } catch {
+      } catch (error) {
+        if (isUnauthorized(error)) throw error
         this.online = false
         return this.local.getProject(id)
       }
@@ -159,6 +173,7 @@ export class SyncedProjectRepository implements IProjectRepository {
       await this.remote.init()
       this.online = true
     } catch (error) {
+      if (isUnauthorized(error)) throw error
       console.warn('No se pudo conectar con el servidor; se usará la copia local:', error)
       this.online = false
       return
@@ -169,12 +184,14 @@ export class SyncedProjectRepository implements IProjectRepository {
     try {
       await this.migrateIfNeeded()
     } catch (error) {
+      if (isUnauthorized(error)) throw error
       console.warn('No se pudo completar la migración de la copia local:', error)
     }
 
     try {
       await this.flushPending()
     } catch (error) {
+      if (isUnauthorized(error)) throw error
       console.warn('No se pudieron reintentar todas las operaciones pendientes:', error)
     }
 
@@ -183,6 +200,7 @@ export class SyncedProjectRepository implements IProjectRepository {
       await this.local.replaceAll(current)
       this.online = true
     } catch (error) {
+      if (isUnauthorized(error)) throw error
       console.warn('No se pudo actualizar la copia local desde el servidor:', error)
       this.online = false
     }
@@ -209,10 +227,10 @@ export class SyncedProjectRepository implements IProjectRepository {
       try {
         await this.remote.saveProject(project)
       } catch (error) {
-        // Si es un fallo de red, se reintenta en la próxima apertura. Si el
-        // servidor rechaza el proyecto, se omite para no bloquear la
-        // migración del resto.
-        if (isRetryable(error)) throw error
+        // Un fallo de red o de sesión se reintenta en la próxima apertura. Si
+        // el servidor rechaza el proyecto (validación), se omite para no
+        // bloquear la migración del resto.
+        if (isUnauthorized(error) || isRetryable(error)) throw error
         console.warn(`Se omite el proyecto local «${project.id}» en la migración:`, error)
       }
     }
@@ -230,9 +248,11 @@ export class SyncedProjectRepository implements IProjectRepository {
         }
         await this.local.deletePending(operation.id)
       } catch (error) {
-        if (isRetryable(error)) throw error
+        // Un 401 no debe borrar la cola: el usuario puede volver a iniciar
+        // sesión y reintentar. Solo se descarta lo que el servidor rechazó
+        // por validación (4xx que no sea 401).
+        if (isUnauthorized(error) || isRetryable(error)) throw error
 
-        // El servidor rechazó la operación: reintentarla no la arreglará.
         console.warn(
           'Se descarta una operación pendiente rechazada por el servidor:',
           error,
