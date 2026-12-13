@@ -237,4 +237,112 @@ describe('SyncedProjectRepository', () => {
     await expect(local.listPending()).resolves.toEqual([])
     warn.mockRestore()
   })
+
+  it('no usa la caché local si el listado remoto responde 401', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const project = buildProject()
+    await local.saveProject(project)
+
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+    remote.listError = new HttpError('Falta el token de autenticación', 401)
+
+    await expect(repository.listProjects()).rejects.toMatchObject({
+      message: 'Falta el token de autenticación',
+      status: 401,
+    })
+  })
+
+  it('no devuelve la copia local si el proyecto remoto responde 401', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const project = buildProject()
+    await local.saveProject(project)
+
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+    jest.spyOn(remote, 'getProject').mockRejectedValueOnce(
+      new HttpError('Token inválido o expirado', 401),
+    )
+
+    await expect(repository.getProject(project.id)).rejects.toMatchObject({
+      status: 401,
+    })
+  })
+
+  it('propaga un 401 al actualizar la lista inicial', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    remote.listError = new HttpError('Token inválido o expirado', 401)
+
+    const repository = new SyncedProjectRepository({ local, remote })
+
+    await expect(repository.init()).rejects.toMatchObject({ status: 401 })
+  })
+
+  it('no migra ni marca la migración si el servidor responde 401', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    await local.saveProject(buildProject({ id: 'local-401' }))
+    remote.listError = new HttpError('Falta el token de autenticación', 401)
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const repository = new SyncedProjectRepository({ local, remote })
+
+    await expect(repository.init()).rejects.toMatchObject({ status: 401 })
+    expect(localStorage.getItem('webtdd:backend-migration')).not.toBe('done')
+    warn.mockRestore()
+  })
+
+  it('conserva las operaciones pendientes si el servidor responde 401', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const project = buildProject()
+    await local.saveProject(project)
+    await local.putPending({ id: project.id, type: 'save', project })
+    localStorage.setItem('webtdd:backend-migration', 'done')
+    remote.saveError = new HttpError('Falta el token de autenticación', 401)
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const repository = new SyncedProjectRepository({ local, remote })
+
+    await expect(repository.init()).rejects.toMatchObject({ status: 401 })
+    await expect(local.listPending()).resolves.toEqual([
+      { id: project.id, type: 'save', project },
+    ])
+    warn.mockRestore()
+  })
+
+  it('revierte el guardado y no encola si el servidor responde 401', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+    const project = buildProject()
+    remote.saveError = new HttpError('Falta el token de autenticación', 401)
+
+    await expect(repository.saveProject(project)).rejects.toMatchObject({
+      status: 401,
+    })
+    await expect(local.getProject(project.id)).resolves.toBeNull()
+    await expect(local.listPending()).resolves.toEqual([])
+  })
+
+  it('revierte el borrado y no encola si el servidor responde 401', async () => {
+    const local = createLocal()
+    const remote = new InMemoryProjectRepository()
+    const project = buildProject()
+    remote.seed(project)
+
+    const repository = new SyncedProjectRepository({ local, remote })
+    await repository.init()
+    remote.deleteError = new HttpError('Falta el token de autenticación', 401)
+
+    await expect(repository.deleteProject(project.id)).rejects.toMatchObject({
+      status: 401,
+    })
+    await expect(local.getProject(project.id)).resolves.toEqual(project)
+    await expect(local.listPending()).resolves.toEqual([])
+  })
 })
