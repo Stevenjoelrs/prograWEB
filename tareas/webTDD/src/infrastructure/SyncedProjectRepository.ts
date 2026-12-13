@@ -1,8 +1,9 @@
 import type { Project } from '../models/Project'
 import type { IProjectRepository } from '../models/ports/IProjectRepository'
 import type { IndexedDbProjectRepository } from './IndexedDbProjectRepository'
+import { isUnauthorized } from './errors'
 
-const MIGRATION_KEY = 'webtdd:backend-migration'
+const MIGRATION_PREFIX = 'webtdd:backend-migration'
 
 interface SyncedProjectRepositoryOptions {
   remote: IProjectRepository
@@ -32,12 +33,6 @@ function isRetryable(error: unknown): boolean {
  * credencial ya no sirve. Nunca debe resolverse con la caché local ni hacer
  * que se descarten operaciones pendientes; la capa superior cerrará sesión.
  */
-function isUnauthorized(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null || !('status' in error)) {
-    return false
-  }
-  return (error as { status?: unknown }).status === 401
-}
 
 /**
  * Conserva el detalle técnico junto al aviso para poder distinguir un fallo
@@ -62,17 +57,26 @@ function syncFailure(message: string, error: unknown): Error {
 export class SyncedProjectRepository implements IProjectRepository {
   private readonly remote: IProjectRepository
   private readonly local: IndexedDbProjectRepository
+  private readonly migrationKey: string
   private online = false
   private initialization: Promise<void> | null = null
 
   constructor({ remote, local }: SyncedProjectRepositoryOptions) {
     this.remote = remote
     this.local = local
+    // La migración es por base: la caché de un usuario no debe marcar como
+    // migrada la de otro.
+    this.migrationKey = `${MIGRATION_PREFIX}:${local.databaseName}`
   }
 
   init(): Promise<void> {
     this.initialization ??= this.initialize()
     return this.initialization
+  }
+
+  /** Cierra la conexión con IndexedDB al cerrar sesión. */
+  close(): void {
+    this.local.close()
   }
 
   async listProjects(): Promise<Project[]> {
@@ -264,7 +268,7 @@ export class SyncedProjectRepository implements IProjectRepository {
 
   private migrationState(): string | null {
     try {
-      return globalThis.localStorage?.getItem(MIGRATION_KEY) ?? null
+      return globalThis.localStorage?.getItem(this.migrationKey) ?? null
     } catch {
       return null
     }
@@ -272,7 +276,7 @@ export class SyncedProjectRepository implements IProjectRepository {
 
   private setMigrationState(value: string): void {
     try {
-      globalThis.localStorage?.setItem(MIGRATION_KEY, value)
+      globalThis.localStorage?.setItem(this.migrationKey, value)
     } catch {
       // Sin localStorage se repite la migración; los upserts son idempotentes.
     }

@@ -1,11 +1,14 @@
 import type { Project } from '../models/Project'
 import type { IProjectRepository } from '../models/ports/IProjectRepository'
+import { readToken } from './tokenStorage'
 
 interface HttpProjectRepositoryOptions {
   /** Prefijo de la API. En producción Nginx lo proxya a Node. */
   baseUrl?: string
   /** Permite inyectar `fetch` en pruebas. */
   fetchImpl?: typeof fetch
+  /** Permite inyectar el token en pruebas. Por defecto lee localStorage. */
+  tokenProvider?: () => string | null
 }
 
 /**
@@ -34,10 +37,12 @@ export class HttpError extends Error {
 export class HttpProjectRepository implements IProjectRepository {
   private readonly baseUrl: string
   private readonly fetchImpl: typeof fetch
+  private readonly tokenProvider: () => string | null
 
   constructor({
     baseUrl = '/api',
     fetchImpl = globalThis.fetch,
+    tokenProvider = readToken,
   }: HttpProjectRepositoryOptions = {}) {
     this.baseUrl = baseUrl.replace(/\/$/, '')
     // Safari/WebKit puede lanzar «Illegal invocation» si `fetch` se invoca
@@ -45,6 +50,7 @@ export class HttpProjectRepository implements IProjectRepository {
     this.fetchImpl = typeof fetchImpl === 'function'
       ? fetchImpl.bind(globalThis)
       : () => Promise.reject(new Error('fetch no está disponible en este navegador'))
+    this.tokenProvider = tokenProvider
   }
 
   async init(): Promise<void> {
@@ -57,9 +63,10 @@ export class HttpProjectRepository implements IProjectRepository {
   }
 
   async getProject(id: string): Promise<Project | null> {
-    const response = await this.fetchImpl(this.url(`/projects/${encodeURIComponent(id)}`), {
-      headers: { accept: 'application/json' },
-    })
+    const response = await this.fetchImpl(
+      this.url(`/projects/${encodeURIComponent(id)}`),
+      { headers: this.authHeaders() },
+    )
     if (response.status === 404) return null
     return this.parse<Project>(response)
   }
@@ -82,16 +89,28 @@ export class HttpProjectRepository implements IProjectRepository {
     return `${this.baseUrl}${path}`
   }
 
+  /**
+   * Cabeceras comunes. El token se lee en cada petición porque cambia al
+   * iniciar o cerrar sesión sin recrear el repositorio.
+   */
+  private authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+    const token = this.tokenProvider()
+    return {
+      accept: 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...extra,
+    }
+  }
+
   private async request<T = unknown>(
     path: string,
     init: RequestInit = {},
   ): Promise<T> {
     const response = await this.fetchImpl(this.url(path), {
       ...init,
-      headers: {
-        accept: 'application/json',
-        ...(init.headers as Record<string, string> | undefined),
-      },
+      headers: this.authHeaders(
+        init.headers as Record<string, string> | undefined,
+      ),
     })
     return this.parse<T>(response)
   }
