@@ -28,7 +28,6 @@ usuario, así que dos cuentas del mismo navegador nunca comparten proyectos.
 - IndexedDB como caché local y cola de operaciones pendientes
 - Jest + React Testing Library + `fake-indexeddb`
 - `node:test` para las pruebas de la API
-- Nginx + systemd para producción
 - **pnpm** como único gestor de paquetes
 
 ## Comandos
@@ -196,96 +195,20 @@ URL.
 Si hay cambios sin guardar, se pide confirmación y se exporta la última versión
 persistida.
 
-## Despliegue en producción
+## Despliegue
 
-La configuración incluida asume Debian/Ubuntu, Nginx y systemd. El backend
-escucha en `127.0.0.1:3000`; Nginx sirve `dist/` y proxyfica `/api/`.
+La aplicación está desplegada en **https://webtdd.oukencore.com**, en un servidor propio sobre **AWS EC2**.
 
-### 1. Preparar el servidor
-
-```bash
-sudo apt update
-sudo apt install -y nginx python3 make g++ curl
-```
-
-Instalar Node.js 22 LTS y pnpm (por ejemplo con NodeSource y Corepack). El
-módulo nativo `better-sqlite3` se compila durante `pnpm install`, por eso hacen
-falta `python3`, `make` y `g++`.
-
-```bash
-sudo adduser --system --group --home /opt/webtdd webtdd
-sudo mkdir -p /opt/webtdd /var/www/webtdd
-sudo install -d -o webtdd -g webtdd /opt/webtdd/data
-sudo chown -R webtdd:webtdd /opt/webtdd /var/www/webtdd
-```
-
-Copiar el proyecto a `/opt/webtdd`, entrar como el usuario del servicio y
-preparar el entorno:
-
-```bash
-cd /opt/webtdd
-cp .env.example .env
-pnpm install --frozen-lockfile
-pnpm build
-```
-
-### 2. Variables de entorno
-
-| Variable | Valor por defecto | Descripción |
-| --- | --- | --- |
-| `PORT` | `3000` | Puerto interno del backend |
-| `HOST` | `127.0.0.1` | Interfaz de escucha; no exponer Node directamente |
-| `DB_PATH` | `./data/webtdd.db` | Ruta del archivo SQLite |
-| `MAX_BODY` | `2mb` | Límite del JSON de cada proyecto |
-| `JWT_SECRET` | *(obligatorio)* | Secreto para firmar los tokens. Sin él el servidor no arranca |
-| `JWT_EXPIRES_IN` | `7d` | Duración del token (formato de `jsonwebtoken`) |
-| `CORS_ORIGIN` | *(vacío)* | Orígenes permitidos, separados por coma. Vacío = ninguno |
-
-### 3. Nginx
-
-```bash
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/webtdd
-sudo ln -s /etc/nginx/sites-available/webtdd /etc/nginx/sites-enabled/webtdd
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-Ajustar `server_name` y el `root` si se usa otra ruta. Para HTTPS, ejecutar
-Certbot (`sudo certbot --nginx`) y dejar que añada el bloque TLS.
-
-### 4. systemd
-
-```bash
-sudo cp deploy/webtdd.service /etc/systemd/system/webtdd.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now webtdd
-sudo systemctl status webtdd
-```
-
-El unit usa `/usr/bin/node`. Si Node está instalado con nvm, cambiar
-`ExecStart` por la ruta absoluta que devuelve `which node` para ese usuario.
-El proceso solo escribe en `/opt/webtdd/data`.
-
-### 5. Despliegues posteriores
-
-```bash
-cd /opt/webtdd
-APP_DIR=/opt/webtdd WEB_ROOT=/var/www/webtdd ./deploy/deploy.sh
-```
-
-El script instala dependencias, ejecuta las pruebas, compila, publica `dist/`,
-elimina dependencias de desarrollo y reinicia el servicio. Usar
-`SKIP_TESTS=1` para omitir la suite. El usuario que lo ejecuta necesita permiso
-para `sudo systemctl restart webtdd` y escritura en `WEB_ROOT`.
-
-### 6. Comprobaciones y respaldos
-
-```bash
-curl http://127.0.0.1:3000/api/health
-curl http://localhost/api/health
-journalctl -u webtdd -f
-```
-
+- **Servidor:** instancia EC2 (t3.micro, Debian 13) con IP elástica, para que la dirección no
+  cambie al reiniciar. El acceso administrativo es por SSH con llave y limitado a una IP.
+- **Aplicación:** Node.js 24 con pnpm. El backend Express escucha solo en `127.0.0.1:3000` y
+  también sirve el frontend compilado. Corre como servicio de **systemd** con un usuario sin privilegios,
+  de modo que arranca con la máquina y se reinicia solo si falla.
+- **Nginx** es el único punto de entrada público: recibe el tráfico en los puertos 80 y 443 y lo reenvía a Express, además de limitar los intentos sobre `/api/auth/`.
+- **HTTPS:** el certificado lo emite y lo firma **Certbot (Let's Encrypt)**, con redirección automática de HTTP a HTTPS.
+- **Dominio:** el subdominio `webtdd` pertenece a un dominio **prestado**, cuyo DNS se gestiona en **Cloudflare** y apunta a la IP del servidor.
+- **Datos y secretos:** la base SQLite y el archivo de entorno (con `JWT_SECRET`) viven fuera del repositorio y con permisos restringidos.
+  El frontend se compila en la máquina de desarrollo y se sube ya construido, porque la instancia es pequeña (1 GiB de RAM).
 La API exige `Authorization: Bearer` en `/api/projects` y `/api/auth/me`.
 `JWT_SECRET` es obligatorio: generar uno propio por entorno con
 `openssl rand -base64 32` y no versionarlo. Como el token viaja en cada
@@ -310,7 +233,6 @@ sudo -u webtdd sqlite3 /opt/webtdd/data/webtdd.db ".backup '/tmp/webtdd.db'"
 - [x] Fase 1: setup, arquitectura base y modelos
 - [x] Fase 2: TDD, IndexedDB y controlador de proyectos
 - [x] Fase 3: componentes UI, layouts y modos edición/presentación
-- [ ] HU-04: copiar y mover diapositivas entre proyectos
 - [x] Fase 4: backend, caché offline, exportación HTML/PDF y despliegue
 - [x] Fase 5: autenticación con JWT, biblioteca por usuario y login
 
