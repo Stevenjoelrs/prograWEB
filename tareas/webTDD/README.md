@@ -18,19 +18,32 @@ mantiene además una copia en IndexedDB para abrir la biblioteca sin conexión y
 reintentar los cambios pendientes cuando vuelve la red. La copia local es por
 usuario, así que dos cuentas del mismo navegador nunca comparten proyectos.
 
-## Stack
+## Instalación y ejecución local
 
-- React 19 + TypeScript
-- Vite
-- Tailwind CSS v4
-- Node.js + Express + SQLite (`better-sqlite3`)
-- Autenticación con JWT (`jsonwebtoken`) y contraseñas con `scrypt`
-- IndexedDB como caché local y cola de operaciones pendientes
-- Jest + React Testing Library + `fake-indexeddb`
-- `node:test` para las pruebas de la API
-- **pnpm** como único gestor de paquetes
+### Requisitos
 
-## Comandos
+| Herramienta | Versión | Cómo obtenerla |
+| --- | --- | --- |
+| Node.js | 22 LTS o superior (probado en 24) | `nvm install 22` o el instalador de nodejs.org |
+| pnpm | 12.4.2 (lo fija `packageManager`) | `corepack enable && corepack prepare pnpm@12.4.2 --activate` |
+| Compilador C++ | `python3`, `make`, `g++` | Solo si `better-sqlite3` no encuentra un binario precompilado |
+
+En Debian/Ubuntu: `sudo apt install -y python3 make g++`.
+
+### Instalación
+
+```bash
+cd prograWEB/tareas/webTDD
+pnpm install
+cp .env.example .env
+openssl rand -base64 32     # pegar el resultado en JWT_SECRET
+```
+
+`JWT_SECRET` es obligatorio: sin él el servidor no arranca. La base
+`data/webtdd.db` se crea sola en el primer arranque y no hay migraciones que
+ejecutar. El archivo `.env` nunca se versiona.
+
+### Comandos
 
 ```bash
 pnpm install
@@ -50,6 +63,31 @@ pnpm typecheck:test
 
 En desarrollo, Vite proxyfica `/api` a `http://127.0.0.1:3000`. Por eso
 `pnpm dev` necesita la API levantada (`pnpm dev:full` hace ambas cosas).
+
+### Primer uso
+
+```bash
+pnpm dev:full
+```
+
+Abrir `http://localhost:5173`: la primera pantalla es el login, donde hay que
+crear una cuenta con un correo y una contraseña de 8 a 200 caracteres. La sesión
+se guarda en `localStorage` y caduca a los 7 días.
+
+Si pnpm avisa de builds nativos bloqueados, ejecutar `pnpm approve-builds` y
+aceptar `better-sqlite3` (el `pnpm-workspace.yaml` ya lo permite por defecto).
+
+## Stack
+
+- React 19 + TypeScript
+- Vite
+- Tailwind CSS v4
+- Node.js + Express + SQLite (`better-sqlite3`)
+- Autenticación con JWT (`jsonwebtoken`) y contraseñas con `scrypt`
+- IndexedDB como caché local y cola de operaciones pendientes
+- Jest + React Testing Library + `fake-indexeddb`
+- `node:test` para las pruebas de la API
+- **pnpm** como único gestor de paquetes
 
 ## Arquitectura
 
@@ -209,6 +247,7 @@ La aplicación está desplegada en **https://webtdd.oukencore.com**, en un servi
 - **Dominio:** el subdominio `webtdd` pertenece a un dominio **prestado**, cuyo DNS se gestiona en **Cloudflare** y apunta a la IP del servidor.
 - **Datos y secretos:** la base SQLite y el archivo de entorno (con `JWT_SECRET`) viven fuera del repositorio y con permisos restringidos.
   El frontend se compila en la máquina de desarrollo y se sube ya construido, porque la instancia es pequeña (1 GiB de RAM).
+
 La API exige `Authorization: Bearer` en `/api/projects` y `/api/auth/me`.
 `JWT_SECRET` es obligatorio: generar uno propio por entorno con
 `openssl rand -base64 32` y no versionarlo. Como el token viaja en cada
