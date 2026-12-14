@@ -2,6 +2,9 @@
 - Steven Joel Ramos Salazar
 - Jhosua Alejandro Bustillos Calderon
 
+# Deploy
+https://webtdd.oukencore.com
+
 # webTDD · Editor de presentaciones
 
 Aplicación web full-stack para crear, editar, organizar y presentar diapositivas.
